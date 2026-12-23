@@ -1,0 +1,405 @@
+'use strict';
+const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
+const configs={graphic:['GRAPHIC LEARN','Match the sound.','Listen to the mystery sound, then recreate its frequency or EQ shape.'],learn:['LEARN','Memorize the frequency.','Recognize recurring frequency landmarks. Listen, answer, and build your vocabulary.'],practice:['PRACTICE EQ','Match the mystery boost.','Listen to the mystery EQ, audition the references below, then tap a frequency to answer.'],practiceTone:['PRACTICE TONE','Match the mystery tone.','Listen to the mystery tone, audition the references below, then tap a frequency to answer.'],boost:['EQ BOOST','Find the boosted frequency.','Compare the original and processed audio, then identify the center frequency.'],tone:['TONE TEST','Identify the fundamental.','Listen to the tone and select its fundamental frequency.']};
+const devices={phone:{name:'Phone speakers',range:[250,8000]},large:{name:'Large speakers / monitors',range:[50,16000]},headphones:{name:'Headphones',range:[31.5,16000]}};
+let device=null;
+const difficultyByMode={practice:0,practiceTone:0,boost:1,tone:1,learn:0,graphic:0},gainByMode={practice:12,practiceTone:9,boost:9,tone:9,learn:12,graphic:12};
+let usedHints=new Set(),anchorUsed=false,learnKind='noise',learnNoise='pink',learnBag=[],learningProfiles={},learnProfile=null,learnMusic=null;
+try{learningProfiles=JSON.parse(localStorage.getItem('frequency-trainer-learning-v1')||'{}')||{}}catch{}
+let graphicMode='frequency',graphicAuditioned=false,graphicKind='eq',graphicBag=[],graphicHidden={f:1000,g:12,q:1.4},graphicGuess={f:1000,g:6,q:1.4},graphicGeometry=null;
+let auditionFreq=null,toneType="sine";
+const toneTypes=["sine","sawtooth","square"];
+let mode='practice',round=0,target=1000,done=false,lastOptions=[],targetBins=[],rangeKey='',bounds=[31.5,16000],ctx,filter,out,sourceNode,resonator,resonanceGain,filteredGain,playing='',noise={},music=null,audioToken=0,history=[],streak=0;
+function isPracticeMode(){return mode==='practice'||mode==='practiceTone'||mode==='learn'}
+function isToneMode(){return mode==='tone'||mode==='practiceTone'||(mode==='learn'&&learnKind==='tone')||(mode==='graphic'&&graphicKind==='tone')}
+try{history=JSON.parse(localStorage.getItem('frequency-trainer-results-v1')||'[]');if(!Array.isArray(history))history=[]}catch{history=[]}
+for(let i=history.length-1;i>=0&&history[i].correct;i--)streak++;
+const fmt=f=>f>=1000?(+(f/1000).toFixed(2))+'k':String(+f.toFixed(1));
+const full=f=>f>=1000?(+(f/1000).toFixed(2))+' kHz':(+f.toFixed(1))+' Hz';
+for(let i=0;i<90;i++){let el=document.createElement('i');el.style.setProperty('--h',(12+Math.abs(Math.sin(i*1.87)*Math.cos(i*.19))*75)+'%');el.style.setProperty('--d',(-i*.073)+'s');$('wave').append(el)}
+function deviceRanges(){const [lo,hi]=devices[device||'headphones'].range;return {full:[lo,hi],low:[lo,Math.min(hi,Math.max(250,lo*2))],mid:[Math.max(lo,250),Math.min(hi,4000)],high:[Math.max(lo,2000),hi]}}
+function refreshRanges(){const ranges=deviceRanges();for(const [key,range] of Object.entries(ranges)){const label={full:'Full device range',low:'Low',mid:'Mid',high:'High'}[key];$('range').querySelector('option[value="'+key+'"]').textContent=label+' · '+full(range[0])+'–'+full(range[1])}}
+function selectedRange(){const ranges=deviceRanges();if($('range').value!=='custom')return ranges[$('range').value];let a=Math.max(20,Math.min(16000,Number($('min').value)||100)),b=Math.max(20,Math.min(20000,Number($('max').value)||8000));if(b<=a)b=Math.min(20000,a*1.5);return[a,b]}
+function shuffle(values){const options=[...values];for(let i=options.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[options[i],options[j]]=[options[j],options[i]]}return options}
+// Random logarithmic coverage: every zone is visited in a shuffled order,
+// but the exact frequency is newly drawn within each zone.
+function roundFrequency(hz,lo,hi){
+  const step=Math.min(hz>=1000?10:hz>=100?1:.1,10**Math.floor(Math.log10((hi-lo)/100)));
+  const rounded=Math.round(hz/step)*step;
+  return rounded>=lo&&rounded<=hi?+rounded.toPrecision(12):Math.min(hi,Math.max(lo,+hz.toPrecision(12)));
+}
+function chooseTarget(lo,hi){
+  const key=lo+':'+hi;
+  if(key!==rangeKey||!targetBins.length){rangeKey=key;targetBins=shuffle(Array.from({length:8},(_,i)=>i))}
+  const zone=targetBins.shift(),a=Math.log2(lo),b=Math.log2(hi),previous=target;
+  let f;
+  for(let i=0;i<12;i++){f=roundFrequency(2**(a+(b-a)*(zone+Math.random())/8),lo,hi);if(f!==previous)break}
+  return f;
+}
+// ERB-rate adapted from Glasberg & Moore (1990).
+// Widen the high-frequency intervals progressively between 2–8 kHz,
+// informed by Moore & Ernst (2012). The extra weighting and difficulty
+// multipliers are trainer design choices, not clinical thresholds.
+function erbRate(f){return 21.4*Math.log10(1+.00437*f)}
+const erb2k=erbRate(2000),erb8k=erbRate(8000),erbHighSpan=erb8k-erb2k;
+function perceptual(f){
+  const r=erbRate(f);
+  if(r<=erb2k)return r;
+  if(r<erb8k){const d=r-erb2k;return erb2k+d-.225*d*d/erbHighSpan}
+  return erb2k+.775*erbHighSpan+.55*(r-erb8k)
+}
+function fromPerceptual(x){
+  let r;
+  if(x<=erb2k)r=x;
+  else if(x<erb2k+.775*erbHighSpan){
+    const d=x-erb2k;r=erb2k+(2*d)/(1+Math.sqrt(1-.9*d/erbHighSpan));
+  }else r=erb8k+(x-erb2k-.775*erbHighSpan)/.55;
+  return (10**(r/21.4)-1)/.00437
+}
+function fiveOptions(lo,hi,level){
+  target=chooseTarget(lo,hi);
+  const scale=perceptual,unscale=fromPerceptual;
+  const a=scale(lo),b=scale(hi),t=scale(target);
+  // Difficulty narrows the logarithmic window and the minimum interval,
+  // rather than choosing from a fixed set of octave-related pitches.
+  const width=Math.min(b-a,(isPracticeMode()?[22,13,7.5]:[17,10,5.5])[level]);
+  const left=Math.max(a,Math.min(b-width,t-Math.random()*width)),right=left+width;
+  const desired=(isPracticeMode()?[3.2,2,1.05]:[2.65,1.55,.72])[level];
+  let options;
+  for(let attempt=0;attempt<6;attempt++){
+    const spacing=Math.min(desired,width/5)*Math.pow(.73,attempt);
+    options=[target];
+    for(let i=0;i<500&&options.length<5;i++){
+      const f=roundFrequency(Math.min(hi,Math.max(lo,unscale(left+Math.random()*width))),lo,hi);
+      if(options.every(g=>fmt(f)!==fmt(g)&&Math.abs(scale(f)-scale(g))>=spacing))options.push(f);
+    }
+    if(options.length===5)break;
+  }
+  // Very narrow custom ranges may require additional digits.
+  if(options.length<5){
+    options=[target];
+    while(options.length<5){
+      const f=Math.min(hi,Math.max(lo,unscale(left+Math.random()*width)));
+      if(!options.includes(f))options.push(f)
+    }
+  }
+  options.sort((x,y)=>x-y);
+  lastOptions=options;
+  return options;
+}
+const landmarkCatalog=[35,50,72,100,140,185,250,300,380,475,600,750,920,1150,1450,1800,2250,2800,3500,4200,5000,6200,7600,9200,11000,13000,15000,16000];
+function buildVocabulary(lo,hi){
+ let catalog=landmarkCatalog.filter(f=>f>=lo&&f<=hi);
+ if(catalog.length<3)catalog=[lo,lo*(hi/lo)**.5,hi].map(f=>roundFrequency(f,lo,hi));
+ const active=[],remaining=[...catalog];
+ for(const position of [.15,.5,.85]){
+   if(!remaining.length)break;
+   const desired=lo*(hi/lo)**position;
+   const nearest=remaining.reduce((a,b)=>Math.abs(Math.log(a/desired))<Math.abs(Math.log(b/desired))?a:b);
+   active.push(nearest);remaining.splice(remaining.indexOf(nearest),1);
+ }
+ // Introduce landmarks that fill the widest gap in the existing vocabulary.
+ while(remaining.length){
+   const score=f=>Math.min(...active.map(g=>Math.abs(perceptual(f)-perceptual(g))));
+   const next=remaining.reduce((a,b)=>score(a)>score(b)?a:b);active.push(next);remaining.splice(remaining.indexOf(next),1);
+ }
+ return active;
+}
+function saveLearning(){try{localStorage.setItem('frequency-trainer-learning-v1',JSON.stringify(learningProfiles))}catch{}}
+function getLearningProfile(lo,hi){
+ const key=(mode==='graphic'?'graphic:'+graphicMode+':':'')+(device||'headphones')+':'+lo+':'+hi;
+ if(!learningProfiles[key]){const vocab=buildVocabulary(lo,hi);learningProfiles[key]={vocab,activeCount:Math.min(3,vocab.length),trial:0,items:{},last:null}}
+ return learningProfiles[key];
+}
+function memoryItem(p,f){return p.items[f]??=( {stage:0,due:0,dueTime:0,attempts:0,correct:0} )}
+function musicEnabled(){return $('musicToggle').checked&&!!learnMusic}
+function drawLearnKind(){
+ const available=musicEnabled()?['noise','tone','music']:['noise','tone'];
+ if(!learnBag.length||learnBag.some(k=>!available.includes(k)))learnBag=shuffle(available);
+ learnKind=learnBag.shift();learnNoise=shuffle(['pink','white'])[0];
+}
+function learningOptions(lo,hi){
+ const p=learnProfile=getLearningProfile(lo,hi),active=p.vocab.slice(0,p.activeCount);p.trial++;
+ const eligible=active.filter(f=>f!==p.last),now=Date.now();
+ const dueScore=f=>{const it=memoryItem(p,f);return (it.due<=p.trial||it.dueTime&&it.dueTime<=now?1000:0)+(3-Math.min(3,it.stage))*20-(it.due-p.trial)+Math.random()};
+ target=(eligible.length?eligible:active).reduce((a,b)=>dueScore(a)>dueScore(b)?a:b);
+ p.last=target;
+ const others=shuffle(active.filter(f=>f!==target));
+ const options=[target,...others.slice(0,4)].sort((a,b)=>a-b);
+ if(mode==='learn')drawLearnKind();saveLearning();return options
+}
+function updateLearningProgress(){
+ const box=$('learnProgress'),learning=mode==='learn'||mode==='graphic';box.hidden=!learning;$('learnMemorySection').hidden=!learning;if(!learning||!learnProfile)return;
+ const p=learnProfile,mastered=p.vocab.slice(0,p.activeCount).filter(f=>memoryItem(p,f).stage>=3).length;
+ box.textContent=mastered+' mastered · '+p.activeCount+' of '+p.vocab.length+' landmarks';
+ const list=$('learnMemoryList');list.replaceChildren();for(const f of p.vocab.slice(0,p.activeCount).sort((a,b)=>a-b)){const it=memoryItem(p,f),row=document.createElement('div');row.className='memory-row';const label=document.createElement('span');label.textContent=full(f);const progress=document.createElement('progress');progress.max=3;progress.value=Math.min(3,it.stage);progress.setAttribute('aria-label','Memory strength for '+full(f));const status=document.createElement('span');status.textContent=it.stage>=3?'Mastered':it.stage+'/3';row.append(label,progress,status);list.append(row)}
+}
+function learnResult(correct,revealed){
+ if((mode!=='learn'&&mode!=='graphic')||!learnProfile)return;
+ const p=learnProfile,it=memoryItem(p,target),assisted=usedHints.size>0||anchorUsed||(mode==='graphic'&&graphicMode==='frequency'&&graphicAuditioned);
+ it.attempts++;if(correct)it.correct++;
+ if(correct&&!assisted&&!revealed){it.stage=Math.min(6,it.stage+1);it.due=p.trial+[0,2,5,10,20,40,80][it.stage];it.dueTime=Date.now()+[0,0,0,86400000,172800000,345600000,604800000][it.stage]}
+ else if(correct&&!revealed){it.due=p.trial+2;it.dueTime=0}
+ else{it.stage=Math.max(0,it.stage-1);it.due=p.trial+2;it.dueTime=0}
+ if(p.activeCount<p.vocab.length&&p.vocab.slice(0,p.activeCount).every(f=>memoryItem(p,f).stage>=3))p.activeCount++;
+ saveLearning();updateLearningProgress();
+}
+function activeSource(){if(mode==='learn')return learnKind==='music'?'music':learnNoise;return $('source').value}
+function activeMusic(){return mode==='learn'?learnMusic:music}
+function openDevices(){stopAudio();$('deviceDialog').showModal()}
+function selectDevice(value){device=value;$('deviceBtn').textContent=value==='phone'?'Phone':value==='large'?'Speakers':'Headphones';$('deviceSettings').textContent=devices[value].name;$('range').value='full';$('custom').hidden=true;refreshRanges();$('deviceDialog').close();newRound()}
+function updateDifficulty(){
+ const labels=mode==='graphic'?['Easy · broad EQ','Medium · varied EQ','Hard · subtle, narrow EQ']:isPracticeMode()?['Easy · broad reference points','Medium · closer references','Hard · fine matching']:['Easy · wider spacing','Medium · closer spacing','Hard · fine spacing'];
+ [...$('difficulty').options].forEach((o,i)=>o.textContent=labels[i]);
+ $('difficulty').value=String(difficultyByMode[mode]);
+}
+function hintLimit(){return Number($('hintLimit').value)}
+function mayAudition(f){return done||usedHints.has(f)||usedHints.size<hintLimit()}
+function chooseCandidate(f){
+ if(!mayAudition(f))return;
+ if(!done)usedHints.add(f);
+ const same=playing==='candidate'&&auditionFreq===f;
+ auditionFreq=f;
+ if(same)stopAudio();
+ else if(playing==='candidate'&&sourceNode){setFilter('candidate');updatePlayback('candidate')}
+ else play('candidate');
+ updateCandidateStyles();
+}
+function updateCandidateStyles(){
+ all('#auditionChoices button').forEach(b=>{
+  const active=isPracticeMode()&&playing==='candidate'&&auditionFreq===Number(b.dataset.freq);
+  b.classList.toggle('auditioning',active);b.setAttribute('aria-pressed',String(active));b.disabled=!mayAudition(Number(b.dataset.freq));b.classList.toggle('hint-used',usedHints.has(Number(b.dataset.freq)));
+ });
+ const remaining=Math.max(0,hintLimit()-usedHints.size);$('hintCount').textContent=done?'Review all references':remaining===1?'1 hint left':remaining+' hints left';
+}
+function newRound(){
+ stopAudio();round++;done=false;usedHints.clear();anchorUsed=false;graphicAuditioned=false;auditionFreq=null;bounds=selectedRange();
+ const options=mode==='graphic'?(newGraphicRound(),[]):mode==='learn'?learningOptions(bounds[0],bounds[1]):fiveOptions(bounds[0],bounds[1],+$('difficulty').value);
+ $('round').textContent=String(round).padStart(2,'0');$('choices').replaceChildren();$('auditionChoices').replaceChildren();$('choices').classList.add('five');$('choices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';$('auditionChoices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';
+ const labels=options.map(fmt),precise=new Set(labels).size!==labels.length;
+ for(let f of options){
+  const b=document.createElement('button'),label=precise?Number(f.toPrecision(8)).toString():fmt(f),name=precise?label+' Hz':full(f);
+  b.dataset.freq=f;b.textContent=label;b.setAttribute('aria-label',name);b.onclick=()=>answer(f);$('choices').append(b);
+  if(isPracticeMode()){
+   const listen=document.createElement('button');listen.dataset.freq=f;listen.innerHTML='<span aria-hidden="true">▶</span><span class="audition-text">Listen</span>';
+   listen.setAttribute('aria-label','Audition '+name);listen.setAttribute('aria-pressed','false');listen.onclick=()=>chooseCandidate(f);$('auditionChoices').append(listen);
+  }
+ }
+ $('feedback').className='feedback';$('feedback').textContent=isPracticeMode()?'Audition references, then choose your answer above.':'Listen to the audio to begin.';$('reveal').disabled=false;$('audioError').textContent='';refreshMode();updateCandidateStyles();updateScores();updateLearningProgress();if(mode==='graphic')refreshGraphic();
+}
+function refreshMode(){
+ const graphic=mode==='graphic',c=configs[mode];$('graphicPanel').hidden=!graphic;$('graphicSettings').hidden=!graphic;$('answerHeader').hidden=graphic;$('choices').hidden=graphic;$('gainField').hidden=graphic;$('qField').hidden=graphic;$('modeLabel').textContent=c[0];$('prompt').textContent=c[1];$('desc').textContent=graphic?(graphicMode==='frequency'?'Find the frequency on the graph. Only frequency counts toward your score; match without preview to build mastery.':'Match the frequency, gain and bandwidth of the mystery sound.'):c[2];
+ $('ref').hidden=isToneMode();$('target').innerHTML='<span class="playicon">▶</span> '+(isToneMode()?((isPracticeMode()||graphic)?'Mystery tone':'Play tone'):(isPracticeMode()||graphic)?'Mystery boost':'Processed');$('transport').style.gridTemplateColumns=isToneMode()?'minmax(0,1fr) 44px':'';
+ $('auditionSection').hidden=!isPracticeMode();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
+ $('difficultyField').hidden=mode==='learn';$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn';$('eqSettings').hidden=isToneMode();$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
+ $('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=mode==='learn'&&!isToneMode()?'Randomized audio example':isToneMode()?'Tap to change waveform':'Tap to change noise type';$('waveform').disabled=mode==='learn'&&!isToneMode();$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+'. '+$('noiseHint').textContent);$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
+ all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)})
+}
+function ensureAudio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('Web Audio is not supported by this browser.');ctx=new AC();out=ctx.createGain();out.gain.value=0;const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-3;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=.003;limiter.release.value=.08;out.connect(limiter);limiter.connect(ctx.destination)}return ctx}
+function noiseBuffer(kind){if(noise[kind])return noise[kind];const n=ctx.sampleRate*8,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,brown=0;for(let i=0;i<n;i++){let w=Math.random()*2-1;if(kind==='white')d[i]=w*.24;else if(kind==='brown'){brown=(brown+.02*w)/1.02;d[i]=brown*1.5}else{b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.12;b6=w*.115926}}noise[kind]=b;return b}
+function volume(which=playing){return (Number($('volume').value)/100)**1.5*.45*(which!=='a440'&&isToneMode()&&toneType==='square'?.707:1)}
+function qValue(){return +(.5*Math.pow(80,Number($('q').value)/1000)).toFixed(1)}
+// A digital peaking EQ is stable at all Q values. Model a resonant
+// analog circuit approaching oscillation with a controlled sine component.
+function resonanceMix(q){const x=Math.max(0,Math.min(1,Math.log(q/8)/Math.log(5)));return x*x*(3-2*x)}
+function setFilter(which){
+ if(!filter||!ctx||which==='a440')return;
+ if(isToneMode()){if(sourceNode?.frequency)sourceNode.frequency.setTargetAtTime(Math.min(soundFrequency(which),ctx.sampleRate*.47),ctx.currentTime,.025);return;}
+ const shape=mode==='graphic'?(which==='graphicGuess'?graphicGuess:graphicHidden):null,g=which==='ref'?0:shape?shape.g:Number($('gain').value),f=soundFrequency(which),q=shape?shape.q:qValue(),hz=Math.min(f,ctx.sampleRate*.47),now=ctx.currentTime;
+ filter.frequency.setTargetAtTime(hz,now,.025);filter.Q.setTargetAtTime(q,now,.025);filter.gain.setTargetAtTime(g,now,.025);
+ if(resonator&&resonanceGain&&filteredGain){
+   const mix=which==='ref'?0:resonanceMix(q);
+   resonator.frequency.setTargetAtTime(hz,now,.025);
+   // Compensate for the diminishing broadband energy at high Q.
+   const toneLevel=Math.min(.90,.36*Math.pow(10,g/40));
+   filteredGain.gain.setTargetAtTime(1-mix,now,.035);
+   resonanceGain.gain.setTargetAtTime(mix*toneLevel,now,.035);
+ }
+}
+function updatePlayback(which){playing=which;$('wave').classList.toggle('playing',!!which);$('playStatus').textContent=which==='a440'?'A440 · 440 Hz':which==='ref'?'ORIGINAL':which==='graphicGuess'?'MY GUESS':which==='candidate'?'AUDITION '+fmt(auditionFreq):which==='target'&&isPracticeMode()?(isToneMode()?'MYSTERY TONE':'MYSTERY BOOST'):which?'PLAYING':'READY';for(const [id,kind] of [['ref','ref'],['target','target'],['a440','a440'],['graphicListen','graphicGuess']])$(id).classList.toggle('playing',kind===which);$('a440').setAttribute('aria-pressed',String(which==='a440'));updateCandidateStyles()}
+function stopAudio(){
+ audioToken++;
+ if(ctx&&sourceNode){
+   const node=sourceNode,oldFilter=filter,oldResonator=resonator,oldResonanceGain=resonanceGain,oldFilteredGain=filteredGain;
+   out.gain.cancelScheduledValues(ctx.currentTime);out.gain.setTargetAtTime(0,ctx.currentTime,.008);
+   try{node.stop(ctx.currentTime+.045)}catch{}
+   try{oldResonator?.stop(ctx.currentTime+.045)}catch{}
+   setTimeout(()=>{for(const n of [node,oldFilter,oldResonator,oldResonanceGain,oldFilteredGain])try{n?.disconnect()}catch{}},80);
+   sourceNode=null;filter=null;resonator=null;resonanceGain=null;filteredGain=null;
+ }
+ updatePlayback('')
+}
+async function play(which){
+ if(playing===which){stopAudio();return}
+ if(playing==='a440'||which==='a440')stopAudio();
+ try{
+   const token=++audioToken;ensureAudio();await ctx.resume();if(token!==audioToken)return;
+   if(which!=='a440'&&!isToneMode()&&activeSource()==='music'&&!activeMusic()){$('audioError').textContent='Choose an audio file in Training settings first.';return}
+   $('audioError').textContent='';
+   if(sourceNode){setFilter(which);updatePlayback(which);return}
+   filter=ctx.createBiquadFilter();filter.type='peaking';
+   if(isToneMode()||which==='a440'){
+     filter.connect(out);const osc=ctx.createOscillator();osc.type=which==='a440'?'sine':toneType;const hz=which==='a440'?440:soundFrequency(which);osc.frequency.value=Math.min(hz,ctx.sampleRate*.47);sourceNode=osc;osc.connect(filter);filter.gain.value=0;
+   }else{
+     const src=ctx.createBufferSource();src.buffer=activeSource()==='music'?activeMusic():noiseBuffer(activeSource());src.loop=true;sourceNode=src;src.connect(filter);
+     filteredGain=ctx.createGain();filteredGain.gain.value=1;filter.connect(filteredGain);filteredGain.connect(out);
+     resonator=ctx.createOscillator();resonator.type='sine';resonator.frequency.value=Math.min(soundFrequency(which),ctx.sampleRate*.47);
+     resonanceGain=ctx.createGain();resonanceGain.gain.value=0;resonator.connect(resonanceGain);resonanceGain.connect(out);
+     setFilter(which);resonator.start()
+   }
+   out.gain.cancelScheduledValues(ctx.currentTime);out.gain.setValueAtTime(0,ctx.currentTime);out.gain.setTargetAtTime(volume(which),ctx.currentTime,.03);sourceNode.start();updatePlayback(which)
+ }catch(e){$('audioError').textContent='Audio could not start: '+e.message;stopAudio()}
+}
+function record(f,correct,revealed,score){history.push({mode,target,guess:f,correct,revealed,score,submode:mode==='graphic'?graphicMode:undefined});streak=correct?streak+1:0;try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}updateScores()}
+function answer(f,revealed=false){if(done)return;done=true;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'')}
+function updateScores(){const records=history.filter(r=>r.mode===mode&&(mode!=='graphic'||(r.submode||'curve')===graphicMode)),count=records.length,correct=records.filter(r=>r.correct).length;let currentStreak=0;for(let i=records.length-1;i>=0&&records[i].correct;i--)currentStreak++;$('accuracyLabel').textContent=mode==='graphic'?'AVG SCORE':'ACCURACY';$('accuracy').textContent=count?Math.round(mode==='graphic'?records.reduce((sum,r)=>sum+(r.score??0),0)/count:correct/count*100)+'%':'—';$('streak').textContent=currentStreak;$('answered').textContent=count}
+function frequencyBand(f){const limits=[20,63,125,250,500,1000,2000,4000,8000,16000,20001];let i=limits.findIndex((v,n)=>n<limits.length-1&&f>=v&&f<limits[n+1]);if(i<0)return full(f);return full(limits[i])+'–'+full(limits[i+1]===20001?20000:limits[i+1])}
+function showStats(){let el=$('statRows');el.replaceChildren();if(!history.length){el.textContent='No answers yet. Start a round to build your listening profile.'}else{const groups={};for(let h of history){let key=(h.mode==='graphic'?'GRAPHIC '+((h.submode||'curve')==='frequency'?'FREQUENCY':'CURVE'):configs[h.mode]?.[0]||({cut:'EQ CUT (past)',match:'EQ MATCH (past)'})[h.mode]||h.mode)+' · '+frequencyBand(h.target);let g=groups[key]??={n:0,c:0};g.n++;if(h.correct)g.c++}for(let [key,g] of Object.entries(groups).sort((a,b)=>a[1].c/a[1].n-b[1].c/b[1].n)){let row=document.createElement('div');row.className='statline';let name=document.createElement('span');name.textContent=key;let track=document.createElement('div');track.className='track';let bar=document.createElement('i');bar.style.width=g.c/g.n*100+'%';track.append(bar);let result=document.createElement('span');result.textContent=g.c+'/'+g.n;row.append(name,track,result);el.append(row)}}$('stats').showModal()}
+all('[data-mode]').forEach(b=>b.onclick=()=>{
+ if(mode===b.dataset.mode)return;
+ difficultyByMode[mode]=+$('difficulty').value;gainByMode[mode]=+$('gain').value;
+ mode=b.dataset.mode;updateDifficulty();$('gain').value=gainByMode[mode];$('gainValue').textContent=$('gain').value+' dB';newRound();
+});
+$('hintLimit').oninput=()=>{$('hintLimitValue').textContent=$('hintLimit').value;updateCandidateStyles()};
+$('a440').onclick=()=>{if((mode==='learn'||mode==='graphic')&&!done)anchorUsed=true;play('a440')};$('ref').onclick=()=>play('ref');$('target').onclick=()=>play('target');$('stop').onclick=stopAudio;$('next').onclick=newRound;$('reveal').onclick=()=>mode==='graphic'?finishGraphic(true):answer(target,true);
+for(let id of ['difficulty','range','min','max'])$(id).onchange=()=>{$('custom').hidden=$('range').value!=='custom';difficultyByMode[mode]=+$('difficulty').value;newRound()};
+for(let [id,suffix] of [['gain',' dB'],['q',''],['volume','%']])$(id).oninput=()=>{$(id+'Value').textContent=id==='q'?qValue().toFixed(1):$(id).value+suffix;if(id==='volume'&&ctx&&sourceNode)out.gain.setTargetAtTime(volume(),ctx.currentTime,.025);else if(playing&&!isToneMode())setFilter(playing)};
+function drawTone(){
+ const canvas=$('toneWave'),c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;if(!c)return;
+ c.clearRect(0,0,w,h);
+ c.beginPath();c.strokeStyle='#c9ef4e';c.lineWidth=3;c.lineJoin='round';
+ const count=800;
+ for(let i=0;i<=count;i++){
+  const phase=(i/count*3)%1;
+  const y=toneType==='sine'?Math.sin(phase*2*Math.PI):toneType==='sawtooth'?2*phase-1:phase<.5?1:-1;
+  const x=12+i/count*(w-24),py=h/2-y*h*.32;
+  if(i===0)c.moveTo(x,py);else c.lineTo(x,py)
+ }
+ c.stroke();
+}
+function cycleTone(){
+ toneType=toneTypes[(toneTypes.indexOf(toneType)+1)%toneTypes.length];
+ if(ctx&&sourceNode&&playing&&playing!=='a440'){sourceNode.type=toneType;out.gain.cancelScheduledValues(ctx.currentTime);out.gain.setTargetAtTime(volume(),ctx.currentTime,.02)}
+ refreshMode();
+}
+function cycleNoise(){
+  if(isToneMode()||mode==='learn')return;
+  const types=['pink','white','brown'], current=$('source').value;
+  const next=types[(types.indexOf(current)+1)%types.length];
+  $('source').value=next;$('file').hidden=true;$('fileStatus').textContent='';
+  if(ctx&&sourceNode&&playing&&playing!=='a440'){
+    const previous=sourceNode,now=ctx.currentTime;
+    const replacement=ctx.createBufferSource();replacement.buffer=noiseBuffer(next);replacement.loop=true;replacement.connect(filter);
+    out.gain.cancelScheduledValues(now);out.gain.setTargetAtTime(0,now,.003);
+    try{previous.stop(now+.02)}catch{}
+    replacement.start(now+.02);sourceNode=replacement;
+    out.gain.setTargetAtTime(volume(),now+.02,.02);
+    setTimeout(()=>{try{previous.disconnect()}catch{}},70);
+  }
+  refreshMode();
+}
+$('waveform').onclick=()=>isToneMode()?cycleTone():cycleNoise();
+$('source').onchange=()=>{stopAudio();$('file').hidden=$('source').value!=='music';refreshMode();if($('source').value==='music'&&!music)$('fileStatus').textContent='Select an audio file below.';else if($('source').value!=='music')$('fileStatus').textContent=''};
+$('file').onchange=async()=>{let file=$('file').files[0];if(!file)return;stopAudio();try{ensureAudio();music=await ctx.decodeAudioData(await file.arrayBuffer());$('fileStatus').textContent=file.name+' loaded.'}catch(e){music=null;$('fileStatus').textContent='Could not decode this file. Try WAV or MP3.'}};
+$('musicToggle').onchange=()=>{$('learnMusicUpload').hidden=!$('musicToggle').checked;learnBag=[];if(mode==='learn'&&learnMusic)newRound()};
+$('learnFile').onchange=async()=>{const file=$('learnFile').files[0];if(!file)return;stopAudio();try{ensureAudio();learnMusic=await ctx.decodeAudioData(await file.arrayBuffer());learnBag=[];$('learnFileStatus').textContent=file.name+' loaded. When enabled, noise, tones and music appear equally often.';if(mode==='learn')newRound()}catch(e){$('learnFileStatus').textContent='Could not decode this file. Try WAV or MP3.'}};
+$('statsBtn').onclick=()=>{stopAudio();showStats()};$('closeStats').onclick=()=>$('stats').close();$('reset').onclick=()=>{if(confirm('Clear all saved training statistics?')){history=[];streak=0;try{localStorage.removeItem('frequency-trainer-results-v1')}catch{}updateScores();$('stats').close()}};
+// Graphic matching: logarithmic frequency, actual peaking-EQ response, and explicit touch-friendly steps.
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function soundFrequency(which){return which==='graphicGuess'?graphicGuess.f:which==='candidate'?auditionFreq:target}
+function newGraphicRound(){
+ const choice=$('graphicType').value,level=Number($('difficulty').value);
+ if(choice==='mixed'){if(!graphicBag.length)graphicBag=shuffle(['eq','tone']);graphicKind=graphicBag.shift()}else graphicKind=choice;
+ learningOptions(...bounds);
+ const [glo,ghi,qlo,qhi]=[[12,18,.6,1.4],[8,16,.8,2.8],[4,12,1.3,5.5]][level];
+ graphicHidden={f:target,g:Math.round((glo+Math.random()*(ghi-glo))*2)/2,q:Math.round((qlo+Math.random()*(qhi-qlo))*10)/10};
+ graphicGuess={f:roundFrequency(Math.sqrt(bounds[0]*bounds[1]),...bounds),g:level===0?15:level===1?12:8,q:1.2};
+}
+function hzAt(t){return bounds[0]*(bounds[1]/bounds[0])**clamp(t,0,1)}
+function posAt(f){return Math.log(f/bounds[0])/Math.log(bounds[1]/bounds[0])}
+function curveDb(f,shape,rate=ctx?.sampleRate||48000){
+ const w=2*Math.PI*Math.min(f,rate*.47)/rate,w0=2*Math.PI*Math.min(shape.f,rate*.47)/rate,A=10**(shape.g/40),alpha=Math.sin(w0)/(2*shape.q),c=Math.cos(w0);
+ const mag=(b0,b1,b2)=>Math.hypot(b0+b1*Math.cos(w)+b2*Math.cos(2*w),b1*Math.sin(w)+b2*Math.sin(2*w));
+ return 20*Math.log10(mag(1+alpha*A,-2*c,1-alpha*A)/mag(1+alpha/A,-2*c,1-alpha/A));
+}
+function graphicScore(a,b,tone,level){
+ if(tone){const distance=Math.abs(perceptual(a.f)-perceptual(b.f));return Math.round(100*2**(-distance/[2.4,1.5,.9][level]))}
+ let diff=0,total=0;
+ for(let i=0;i<450;i++){const f=20*1000**(i/449),x=Math.max(0,curveDb(f,a)),y=Math.max(0,curveDb(f,b));diff+=Math.abs(x-y);total+=Math.max(x,y)}
+ return Math.round(100*clamp(1-diff/Math.max(total,1e-9),0,1));
+}
+function drawGraphic(){
+ if(mode!=='graphic')return;const canvas=$('eqGraph'),w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
+ const dpr=window.devicePixelRatio||1;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+ const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
+ const x0=12,x1=w-38,y0=25,y1=h-28,tone=graphicKind==='tone';
+ graphicGeometry={x0,x1,y0,y1};const X=f=>x0+posAt(f)*(x1-x0),Y=g=>y1-g/24*(y1-y0);
+ c.fillStyle='#121719';c.fillRect(0,0,w,h);c.lineWidth=1;c.font='10px ui-monospace, monospace';c.fillStyle='#9aa4a6';
+ if(!tone)for(let g=0;g<=24;g+=6){const y=Y(g);c.strokeStyle=g===0?'#596363':'#2c3538';c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.fillText('+'+g,y===y1?x1+4:x1+4,y+3)}
+ const ticks=[bounds[0],...([31.5,50,100,200,500,1000,2000,5000,10000,16000].filter(f=>f>bounds[0]&&f<bounds[1])),bounds[1]];
+ let prev=-100;
+ for(const f of ticks){const x=X(f);if(x-prev<35||f!==bounds[1]&&x1-x<32)continue;prev=x;c.strokeStyle='#2c3538';c.beginPath();c.moveTo(x,y0);c.lineTo(x,y1);c.stroke();c.textAlign='center';c.fillStyle='#9aa4a6';c.fillText(fmt(f),clamp(x,17,w-20),h-9)}
+ // The available landmarks are shown as neutral guides, never identifying the target.
+ if(learnProfile){
+  const active=learnProfile.vocab.slice(0,learnProfile.activeCount).sort((a,b)=>a-b);
+  c.font='10px ui-monospace, monospace';c.textAlign='center';let last=-100;
+  for(const f of active){const x=X(f);c.strokeStyle='#56615b';c.setLineDash([2,5]);c.beginPath();c.moveTo(x,y0);c.lineTo(x,y1);c.stroke();c.setLineDash([]);
+   if(x-last>=34){c.fillStyle='#adbab2';c.fillText(fmt(f),clamp(x,17,w-22),16);last=x}}
+ }
+ function trace(shape,color,reveal){
+  const x=X(shape.f),y=tone?(y0+y1)/2:Y(shape.g);c.save();c.beginPath();c.rect(x0,y0,x1-x0,y1-y0);c.clip();c.strokeStyle=color;c.lineWidth=2.5;if(reveal)c.setLineDash([5,4]);
+  c.beginPath();if(tone){c.moveTo(x,y0);c.lineTo(x,y1)}else{for(let j=0;j<=Math.ceil(x1-x0);j++){const f=hzAt(j/(x1-x0)),px=x0+j,py=Y(curveDb(f,shape));if(j===0)c.moveTo(px,py);else c.lineTo(px,py)}}c.stroke();c.restore();
+  c.beginPath();c.arc(x,y,reveal?5:9,0,Math.PI*2);c.fillStyle=color;c.fill();c.strokeStyle='#121719';c.lineWidth=2;c.stroke()
+ }
+ trace(graphicGuess,'#c9ef4e',false);if(done)trace(graphicHidden,'#70cdeb',true);
+}
+function refreshGraphic(){
+ if(mode!=='graphic')return;$('graphicEQControls').hidden=graphicKind==='tone'||graphicMode==='frequency';
+ for(const b of all('[data-graphic-mode]')){b.classList.toggle('active',b.dataset.graphicMode===graphicMode);b.setAttribute('aria-pressed',String(b.dataset.graphicMode===graphicMode))}
+ $('graphicFrequency').value=Math.round(posAt(graphicGuess.f)*1000);$('graphicFrequencyValue').textContent=full(graphicGuess.f);
+ $('graphicGain').value=graphicGuess.g;$('graphicGainValue').textContent=graphicGuess.g.toFixed(1)+' dB';
+ $('graphicQ').value=graphicGuess.q;$('graphicQValue').textContent=graphicGuess.q.toFixed(1);
+ $('graphicLegend').textContent=done?'Green: yours · Blue: answer':'Tap or drag · fine-tune below';
+ $('graphicCheck').disabled=done;for(const el of all('#graphicPanel input,#graphicPanel [data-adjust]'))el.disabled=done;
+ drawGraphic();
+}
+function changeGraphic(key,value){
+ if(done||mode!=='graphic')return;
+ if(key==='frequency')graphicGuess.f=clamp(roundFrequency(value,...bounds),...bounds);
+ if(key==='gain')graphicGuess.g=clamp(Math.round(value*2)/2,0,24);
+ if(key==='q')graphicGuess.q=clamp(Math.round(value*10)/10,.5,6);
+ if(playing==='graphicGuess')setFilter(playing);refreshGraphic();
+}
+function finishGraphic(revealed=false){
+ if(done||mode!=='graphic')return;done=true;
+ const score=revealed?0:graphicScore(graphicGuess,graphicHidden,graphicKind==='tone'||graphicMode==='frequency',Number($('difficulty').value));
+ record(graphicGuess.f,!revealed&&score>=80,revealed,score);learnResult(!revealed&&score>=80,revealed);
+ $('reveal').disabled=true;$('feedback').className='feedback '+(score>=80?'good':'');
+ const info=graphicKind==='tone'||graphicMode==='frequency'?full(target):full(target)+' · +'+graphicHidden.g+' dB · Q '+graphicHidden.q.toFixed(1);
+ $('feedback').textContent=(revealed?'Answer: ':score+'% match · Answer: ')+info+'. Your guess: '+full(graphicGuess.f)+(graphicKind==='eq'&&graphicMode==='curve'?' · +'+graphicGuess.g+' dB · Q '+graphicGuess.q.toFixed(1):'')+'.'+(!revealed&&score>=80&&graphicMode==='frequency'&&(graphicAuditioned||anchorUsed)?' Assisted match — try without preview to build mastery.':'');refreshGraphic();
+}
+$('graphicType').onchange=()=>{graphicBag=[];newRound()};
+$('graphicCheck').onclick=()=>finishGraphic();
+$('graphicListen').onclick=()=>{if(!done)graphicAuditioned=true;play('graphicGuess')};
+for(const b of all('[data-graphic-mode]'))b.onclick=()=>{if(graphicMode===b.dataset.graphicMode)return;graphicMode=b.dataset.graphicMode;graphicBag=[];newRound()};
+$('graphicFrequency').oninput=()=>changeGraphic('frequency',hzAt(Number($('graphicFrequency').value)/1000));
+$('graphicGain').oninput=()=>changeGraphic('gain',Number($('graphicGain').value));
+$('graphicQ').oninput=()=>changeGraphic('q',Number($('graphicQ').value));
+for(const el of all('[data-adjust]'))el.onclick=()=>{const dir=Number(el.dataset.dir),key=el.dataset.adjust;changeGraphic(key,key==='frequency'?graphicGuess.f*2**(dir/24):key==='gain'?graphicGuess.g+dir*.5:graphicGuess.q+dir*.1)};
+function graphicPointer(e){if(done||mode!=='graphic'||!graphicGeometry)return;const r=$('eqGraph').getBoundingClientRect(),{x0,x1,y0,y1}=graphicGeometry;graphicGuess.f=roundFrequency(hzAt((e.clientX-r.left-x0)/(x1-x0)),...bounds);if(graphicKind==='eq'&&graphicMode==='curve')graphicGuess.g=clamp(Math.round((y1-(e.clientY-r.top))*24/(y1-y0)*2)/2,0,24);if(playing==='graphicGuess')setFilter(playing);refreshGraphic()}
+$('eqGraph').onpointerdown=e=>{if(done)return;$('eqGraph').setPointerCapture(e.pointerId);graphicPointer(e)};
+$('eqGraph').onpointermove=e=>{if($('eqGraph').hasPointerCapture(e.pointerId))graphicPointer(e)};
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>drawGraphic()).observe($('eqGraph'));else window.addEventListener('resize',drawGraphic);
+function stepQ(dir){const q=qValue(),step=q>=10?1:q>=3?.5:.1;const value=clamp(q+dir*step,.5,40);$('q').value=Math.round(1000*Math.log(value/.5)/Math.log(80));$('q').oninput()}
+$('qDown').onclick=()=>stepQ(-1);$('qUp').onclick=()=>stepQ(1);
+$('masterReset').onclick=()=>{
+ if(mode!=='learn'&&mode!=='graphic')return;
+ const name=mode==='graphic'?'Graphic Learn (both frequency and full curve)':'Learn';
+ if(!confirm('Restart '+name+' for all listening devices and frequency ranges? Its learning progress and scores will be cleared.'))return;
+ for(const key of Object.keys(learningProfiles))if(mode==='graphic'?key.startsWith('graphic:'):!key.startsWith('graphic:'))delete learningProfiles[key];
+ history=history.filter(r=>r.mode!==mode);saveLearning();
+ try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}
+ if(mode==='graphic')graphicBag=[];else learnBag=[];
+ learnProfile=null;round=0;newRound();
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio()});window.addEventListener('pagehide',stopAudio);$('deviceBtn').onclick=openDevices;$('deviceSettings').onclick=openDevices;all('[data-device]').forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));$('deviceDialog').addEventListener('cancel',e=>{if(!device)e.preventDefault()});updateDifficulty();updateScores();refreshRanges();openDevices();
