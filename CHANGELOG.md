@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **2.9** | Startup preloading | Starts fetching and, where supported, decoding the shared opening music queue on page load. Hides the redundant built-in recording label. |
 | **2.8** | Anonymous library playback | Hides individual built-in recording titles during use and loading; personal uploads retain their filename. |
 | **2.7** | Spectral balance vocabulary | Play shows overlapping frequency-specific excess and deficiency terms from the supplied chart, along with the tonal effect of a boost or cut. |
 | **2.6** | Queue preloading | Automatically preloads the current and next two queued library passages, with a bounded decoded and compressed cache and priority for foreground playback. |
