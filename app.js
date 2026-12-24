@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
-const configs={play:['PLAY','Explore the spectrum.','Move the EQ point up or down to hear a boost or cut, and learn the words engineers use to describe each region.'],harmonic:['HARMONIC LEARN','Identify the partial.','Use the locked fundamental as a reference, then identify the mystery frequency.'],graphic:['GRAPHIC LEARN','Match the sound.','Listen to the mystery sound, then recreate its frequency or EQ shape.'],learn:['LEARN','Memorize the frequency.','Recognize recurring frequency landmarks. Listen, answer, and build your vocabulary.'],practice:['PRACTICE EQ','Match the mystery boost.','Listen to the mystery EQ, audition the references below, then tap a frequency to answer.'],practiceTone:['PRACTICE TONE','Match the mystery tone.','Listen to the mystery tone, audition the references below, then tap a frequency to answer.'],boost:['EQ BOOST','Find the boosted frequency.','Compare the original and processed audio, then identify the center frequency.'],tone:['TONE TEST','Identify the fundamental.','Listen to the tone and select its fundamental frequency.']};
+const configs={play:['PLAY','Explore the spectrum.','Move the EQ point up or down to hear a boost or cut, and learn the words engineers use to describe each region.'],harmonic:['HARMONIC LEARN','Identify the partial.','Use the locked fundamental as a reference, then identify the mystery frequency.'],graphic:['GRAPHIC LEARN','Match the sound.','Listen to the mystery sound, then recreate its frequency or EQ shape.'],learn:['LEARN','Memorize the frequency.','Recognize recurring frequency landmarks. Listen, answer, and build your vocabulary.'],practice:['PRACTICE EQ','Match the mystery boost.','Listen to the mystery EQ, audition the references below, then tap a frequency to answer.'],practiceTone:['PRACTICE TONE','Match the mystery tone.','Listen to the mystery tone, audition the references below, then tap a frequency to answer.'],boost:['EQ TEST','Test your EQ recognition.','Identify the boosted frequency against the clock.'],tone:['TONE TEST','Test your tone recognition.','Identify the fundamental frequency against the clock.']};
 const devices={phone:{name:'Phone speakers',range:[250,8000]},large:{name:'Large speakers / monitors',range:[50,16000]},headphones:{name:'Headphones',range:[31.5,16000]}};
 let device=null;
 const difficultyByMode={practice:0,practiceTone:0,boost:1,tone:1,learn:0,graphic:0,harmonic:0,play:0},gainByMode={practice:12,practiceTone:9,boost:9,tone:9,learn:12,graphic:12,harmonic:12,play:12};
@@ -14,6 +14,7 @@ let graphicMode='frequency',graphicAuditioned=false,graphicKind='eq',graphicBag=
 let auditionFreq=null,toneType="sine";
 const toneTypes=["sine","sawtooth","square"];
 let mode='practice',round=0,target=1000,done=false,lastOptions=[],targetBins=[],rangeKey='',bounds=[31.5,16000],ctx,filter,out,sourceNode,resonator,resonanceGain,filteredGain,playing='',noise={},personalMusic=null,personalName='',personalLoad=0,audioToken=0,history=[],streak=0;
+function isTestMode(){return mode==='tone'||mode==='boost'}
 function isPracticeMode(){return mode==='practice'||mode==='practiceTone'||mode==='learn'}
 function hasAuditionChoices(){return isPracticeMode()||mode==='harmonic'}
 function isToneMode(){return mode==='tone'||mode==='practiceTone'||(mode==='learn'&&learnKind==='tone')||(mode==='graphic'&&graphicKind==='tone')||(mode==='harmonic'&&harmonicKind==='tone')}
@@ -34,6 +35,7 @@ function roundFrequency(hz,lo,hi){
   return rounded>=lo&&rounded<=hi?+rounded.toPrecision(12):Math.min(hi,Math.max(lo,+hz.toPrecision(12)));
 }
 function chooseTarget(lo,hi){
+ if(targeted&&mode===targeted.mode){const centers=targeted.centers.filter(f=>f>=lo&&f<=hi);if(centers.length){targeted.bag=targeted.bag.filter(f=>centers.includes(f));if(!targeted.bag.length)targeted.bag=shuffle(centers);const center=targeted.bag.shift(),a=Math.max(lo,center/Math.SQRT2),b=Math.min(hi,center*Math.SQRT2);return roundFrequency(a*(b/a)**Math.random(),lo,hi)}}
   const key=lo+':'+hi;
   if(key!==rangeKey||!targetBins.length){rangeKey=key;targetBins=shuffle(Array.from({length:8},(_,i)=>i))}
   const zone=targetBins.shift(),a=Math.log2(lo),b=Math.log2(hi),previous=target;
@@ -313,10 +315,11 @@ function updateCandidateStyles(){
  });
  const remaining=Math.max(0,hintLimit()-usedHints.size);$('hintCount').textContent=mode==='harmonic'?'Listen freely':done?'Review all references':remaining===1?'1 hint left':remaining+' hints left';
 }
-function newRound(){
+function newRound(continued=false){
+ if(continued!==true&&isTestMode()){if(testActive())cancelTest();else{testRun=null;testNotice=''}}
  stopAudio();round++;done=false;usedHints.clear();anchorUsed=false;graphicAuditioned=false;auditionFreq=null;bounds=selectedRange();
  const options=mode==='play'?(playShape.f=Math.max(bounds[0],Math.min(bounds[1],playShape.f)),[]):mode==='harmonic'?harmonicOptions(...bounds,+$('difficulty').value):mode==='graphic'?(newGraphicRound(),[]):mode==='learn'?learningOptions(bounds[0],bounds[1]):fiveOptions(bounds[0],bounds[1],+$('difficulty').value);
- if(librarySection()==='training')advanceLibrary('training');
+ if(librarySection()==='training'&&!(isTestMode()&&continued===true))advanceLibrary('training');
  $('round').textContent=String(round).padStart(2,'0');$('choices').replaceChildren();$('auditionChoices').replaceChildren();$('choices').classList.add('five');$('choices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';$('auditionChoices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';
  const labels=options.map(fmt),precise=new Set(labels).size!==labels.length;
  for(let f of options){
@@ -338,7 +341,7 @@ function refreshMode(){
  $('auditionSection').hidden=!hasAuditionChoices();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent=harmonic?'Hz · partial':'in Hz';
  $('difficultyField').hidden=mode==='learn'||free;$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn'||harmonic||free;$('eqSettings').hidden=(isToneMode()&&!graphic)||free;$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
  $('randomPassage').hidden=!librarySection();$('musicLicenseNote').hidden=!librarySection();$('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=activeSource()==='music'&&!isToneMode()?(activeLibraryEntry()?'':personalName||'Personal recording'):harmonic?'Swipe: tone / EQ · Tap: '+(isToneMode()?'waveform':'noise type'):isToneMode()?'Tap to change waveform':'Tap to change noise type';$('noiseHint').hidden=!$('noiseHint').textContent;$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+($('noiseHint').textContent?'. '+$('noiseHint').textContent:''));$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
- all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});scheduleLibraryPreload()
+ all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});scheduleLibraryPreload();renderTest()
 }
 function ensureAudio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('Web Audio is not supported by this browser.');ctx=new AC();out=ctx.createGain();out.gain.value=0;const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-3;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=.003;limiter.release.value=.08;out.connect(limiter);limiter.connect(ctx.destination)}return ctx}
 function noiseBuffer(kind){if(noise[kind])return noise[kind];const n=ctx.sampleRate*8,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,brown=0;for(let i=0;i<n;i++){let w=Math.random()*2-1;if(kind==='white')d[i]=w*.24;else if(kind==='brown'){brown=(brown+.02*w)/1.02;d[i]=brown*1.5}else{b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.12;b6=w*.115926}}noise[kind]=b;return b}
@@ -397,14 +400,14 @@ async function play(which){
  }catch(e){if(token!==audioToken)return;$('audioError').textContent='Audio could not start: '+e.message;stopAudio()}
 }
 function record(f,correct,revealed,score){history.push({mode,target,guess:f,correct,revealed,score,submode:mode==='graphic'?graphicMode:undefined});streak=correct?streak+1:0;try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}updateScores()}
-function answer(f,revealed=false){if(done||(mode==='harmonic'&&!harmonicReady))return;done=true;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'');if(mode==='harmonic'){$('feedback').textContent+=' · '+harmonicRatioLabel(harmonicPool.find(item=>item.f===target));}}
+function answer(f,revealed=false){if(isTestMode()){if(!revealed)testAnswer(f);return}if(done||(mode==='harmonic'&&!harmonicReady))return;done=true;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'');if(mode==='harmonic'){$('feedback').textContent+=' · '+harmonicRatioLabel(harmonicPool.find(item=>item.f===target));}}
 function updateScores(){const records=history.filter(r=>r.mode===mode&&(mode!=='graphic'||(r.submode||'curve')===graphicMode)),count=records.length,correct=records.filter(r=>r.correct).length;let currentStreak=0;for(let i=records.length-1;i>=0&&records[i].correct;i--)currentStreak++;$('accuracyLabel').textContent=mode==='graphic'?'AVG SCORE':'ACCURACY';$('accuracy').textContent=count?Math.round(mode==='graphic'?records.reduce((sum,r)=>sum+(r.score??0),0)/count:correct/count*100)+'%':'—';$('streak').textContent=currentStreak;$('answered').textContent=count}
 function frequencyBand(f){const limits=[20,63,125,250,500,1000,2000,4000,8000,16000,20001];let i=limits.findIndex((v,n)=>n<limits.length-1&&f>=v&&f<limits[n+1]);if(i<0)return full(f);return full(limits[i])+'–'+full(limits[i+1]===20001?20000:limits[i+1])}
 function showStats(){let el=$('statRows');el.replaceChildren();if(!history.length){el.textContent='No answers yet. Start a round to build your listening profile.'}else{const groups={};for(let h of history){let key=(h.mode==='graphic'?'GRAPHIC '+((h.submode||'curve')==='frequency'?'FREQUENCY':'CURVE'):configs[h.mode]?.[0]||({cut:'EQ CUT (past)',match:'EQ MATCH (past)'})[h.mode]||h.mode)+' · '+frequencyBand(h.target);let g=groups[key]??={n:0,c:0};g.n++;if(h.correct)g.c++}for(let [key,g] of Object.entries(groups).sort((a,b)=>a[1].c/a[1].n-b[1].c/b[1].n)){let row=document.createElement('div');row.className='statline';let name=document.createElement('span');name.textContent=key;let track=document.createElement('div');track.className='track';let bar=document.createElement('i');bar.style.width=g.c/g.n*100+'%';track.append(bar);let result=document.createElement('span');result.textContent=g.c+'/'+g.n;row.append(name,track,result);el.append(row)}}$('stats').showModal()}
 all('[data-mode]').forEach(b=>b.onclick=()=>{
- if(mode===b.dataset.mode)return;
+ if(mode===b.dataset.mode){if(isTestMode()&&!testActive())openTestSetup();return;}
  difficultyByMode[mode]=+$('difficulty').value;gainByMode[mode]=+$('gain').value;
- mode=b.dataset.mode;updateDifficulty();$('gain').value=gainByMode[mode];$('gainValue').textContent=$('gain').value+' dB';newRound();
+ if(testActive())cancelTest();testRun=null;testNotice='';targeted=null;unlockTimedTransport();mode=b.dataset.mode;updateDifficulty();$('gain').value=gainByMode[mode];$('gainValue').textContent=$('gain').value+' dB';newRound();if(isTestMode())openTestSetup();
 });
 $('hintLimit').oninput=()=>{$('hintLimitValue').textContent=$('hintLimit').value;updateCandidateStyles()};
 $('a440').onclick=()=>{if((mode==='learn'||mode==='graphic')&&!done)anchorUsed=true;play('a440')};$('ref').onclick=()=>play('ref');$('target').onclick=()=>play('target');$('stop').onclick=stopAudio;$('next').onclick=newRound;$('reveal').onclick=()=>mode==='graphic'?finishGraphic(true):answer(target,true);
@@ -467,7 +470,7 @@ $('file').onchange=()=>loadPersonal('file','fileStatus','training');
 $('musicToggle').onchange=()=>{$('learnMusicUpload').hidden=!$('musicToggle').checked;learnBag=[];if(mode==='learn')newRound()};
 $('learnFile').onchange=()=>loadPersonal('learnFile','learnFileStatus','learn');
 $('learnMusicChoice').onchange=()=>{stopAudio();learnBag=[];updatePersonalControls();if(mode==='learn')newRound()};
-$('statsBtn').onclick=()=>{stopAudio();showStats()};$('closeStats').onclick=()=>$('stats').close();$('reset').onclick=()=>{if(confirm('Clear all saved training statistics?')){history=[];streak=0;try{localStorage.removeItem('frequency-trainer-results-v1')}catch{}updateScores();$('stats').close()}};
+$('statsBtn').onclick=()=>{stopAudio();showStats()};$('closeStats').onclick=()=>$('stats').close();$('reset').onclick=()=>{if(confirm('Clear all saved training statistics?')){history=[];streak=0;try{localStorage.removeItem('frequency-trainer-results-v1');localStorage.removeItem('frequency-trainer-tests-v1');testHistory=[];testRun=null;renderTest()}catch{}updateScores();$('stats').close()}};
 // Graphic matching: logarithmic frequency, actual peaking-EQ response, and explicit touch-friendly steps.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function soundFrequency(which){return mode==='play'?playShape.f:which==='graphicGuess'?graphicGuess.f:which==='candidate'?auditionFreq:target}
@@ -725,4 +728,132 @@ function playPointer(e){if(mode!=='play'||!playGeom)return;const r=$('playGraph'
 $('playGraph').onpointerdown=e=>{$('playGraph').setPointerCapture(e.pointerId);playPointer(e)};$('playGraph').onpointermove=e=>{if($('playGraph').hasPointerCapture(e.pointerId))playPointer(e)};
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>drawPlay()).observe($('playGraph'));else window.addEventListener('resize',drawPlay);
 
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();scheduleLibraryPreload()});window.addEventListener('pagehide',stopAudio);$('deviceBtn').onclick=openDevices;$('deviceSettings').onclick=openDevices;all('[data-device]').forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));$('deviceDialog').addEventListener('cancel',e=>{if(!device)e.preventDefault()});updatePersonalControls();updateDifficulty();updateScores();refreshRanges();openDevices();scheduleLibraryPreload();
+
+/* Timed challenges and matching local benchmarks. */
+let testRun=null,testNotice='',testTimer=null,targeted=null,testHistory=[],testPrefs={};
+try{testHistory=JSON.parse(localStorage.getItem('frequency-trainer-tests-v1')||'[]');if(!Array.isArray(testHistory))testHistory=[]}catch{}
+try{testPrefs=JSON.parse(localStorage.getItem('frequency-trainer-test-prefs-v1')||'{}')||{}}catch{}
+const testActive=()=>!!testRun&&['starting','running'].includes(testRun.status);
+const testLocks=['difficulty','range','min','max','gain','q','qDown','qUp','source','file','randomPassage','waveform','deviceBtn','deviceSettings','statsBtn'];
+function testConfig(format,duration,level){
+ return {mode,device,format,duration,level,range:$('range').value,bounds:selectedRange(),wave:mode==='tone'?toneType:null,source:mode==='boost'?$('source').value:null,gain:mode==='boost'?+$('gain').value:null,q:mode==='boost'?+$('q').value:null,personal:mode==='boost'&&$('source').value==='music'?personalName:null};
+}
+function benchmarkKey(c){return JSON.stringify([c.mode,c.device,c.format,c.duration,c.level,c.bounds,c.wave,c.source,c.gain,c.q,c.personal])}
+function configText(c){return [devices[c.device||'headphones'].name,full(c.bounds[0])+'–'+full(c.bounds[1]),c.mode==='tone'?c.wave+' wave':(c.source==='library'?'Random music':c.source==='music'?'Your recording':c.source+' noise')+' · +'+c.gain+' dB · Q '+(.5*80**(c.q/1000)).toFixed(1)].join(' · ')}
+function updateTestSetup(usePreference=false){
+ const f=$('testFormat').value,opts=f==='timed'?[30,60,120,300]:[3,5,10,15,30],pref=testPrefs[mode]||{},prev=Number($('testDuration').value);
+ $('testDuration').replaceChildren(...opts.map(v=>{const o=document.createElement('option');o.value=v;o.textContent=v+' seconds';return o}));
+ $('testDuration').value=String(usePreference?(pref.format===f&&opts.includes(pref.duration)?pref.duration:f==='timed'?60:10):opts.includes(prev)?prev:f==='timed'?60:10);
+ $('testDurationLabel').textContent=f==='timed'?'Total test time':'Time per frequency';
+ $('testDurationHelp').textContent=f==='timed'?'The total time available. Every answer advances immediately.':'Each question advances when answered or when its timer expires.';
+ $('testConfigSummary').textContent=configText(testConfig(f,+$('testDuration').value,+$('testDifficulty').value))+' · Change audio settings outside this dialog.';
+}
+let savedTestConfigs=[];
+function populateSavedTests(){const found=new Set();savedTestConfigs=testHistory.slice().reverse().filter(x=>x.config.mode===mode&&x.config.device===device&&(!x.config.personal||x.config.personal===personalName)).map(x=>x.config).filter(c=>{const k=benchmarkKey(c);if(found.has(k))return false;found.add(k);return true});const sel=$('savedTest');sel.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose a previous configuration';sel.append(placeholder);savedTestConfigs.forEach((c,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=(c.format==='timed'?'Timed ':'Paced ')+c.duration+'s · '+['Easy','Medium','Hard'][c.level]+' · '+configText(c);sel.append(o)});$('savedTestField').hidden=!savedTestConfigs.length;}
+function openTestSetup(){
+ if(!isTestMode()||testActive())return;stopAudio();const pref=testPrefs[mode]||{};
+ populateSavedTests();$('testTitle').textContent=mode==='tone'?'Tone Test':'EQ Test';$('testFormat').value=pref.format||'timed';$('testDifficulty').value=String(pref.level??difficultyByMode[mode]);updateTestSetup(true);$('testDialog').showModal();
+}
+function unlockTimedTransport(){for(const id of ['target','ref','stop','a440'])$(id).disabled=false}
+function renderTest(){
+ const isTest=isTestMode(),active=isTest&&testActive(),r=testRun;
+ $('testPanel').hidden=!isTest;$('targetedPanel').hidden=!(targeted&&mode===targeted.mode);
+ for(const id of testLocks)$(id).disabled=active;
+ if(!isTest)return;
+ $('nextrow').hidden=true;$('auditionSection').hidden=true;$('difficultyField').hidden=true;$('scorePanel').hidden=true;
+ $('testSetupBtn').hidden=active;$('testCancel').hidden=!active;$('testProgress').hidden=!active;
+ $('testResults').hidden=!(r&&r.status==='finished');
+ $('testClockLabel').textContent=r?(r.config.format==='timed'?'TIME LEFT':'TIME PER FREQUENCY'):'TEST';
+ $('testClock').textContent=r&&r.status==='finished'?'Done':active?'Ready…':'—';
+ $('testTally').textContent=active?(r.answers.length+1)+(r.config.format==='paced'?' / 20':' · '+r.answers.filter(a=>a.correct).length+' correct'):'';
+ $('testMessage').textContent=testNotice||(active?'A440 and replay are available throughout.':r?.status==='finished'?'Repeat this benchmark or practice missed frequencies.':'Choose a format, duration and difficulty to begin.');
+ $('target').disabled=!active||r.loading;$('ref').disabled=!active||r.loading;$('stop').disabled=!active||r.loading;$('a440').disabled=!!(active&&r.loading);
+ all('#choices button').forEach(b=>b.disabled=!active||r.loading);
+ if(active){$('round').textContent=String(r.answers.length+1).padStart(2,'0');tickTest(false)}
+}
+function cancelTest(message='Test cancelled.'){
+ if(testTimer!==null)clearInterval(testTimer);testTimer=null;testRun=null;testNotice=message;stopAudio();unlockTimedTransport();renderTest();
+}
+function tickTest(advance=true){
+ const r=testRun;if(!r||!testActive())return;
+ if(r.loading&&(!r.deadline||r.config.format==='paced'))return;
+ if(!r.deadline)return;
+ const left=Math.max(0,r.deadline-performance.now()),seconds=Math.ceil(left/1000);
+ $('testClock').textContent=seconds>=60?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):seconds+'s';
+ $('testProgress').value=left/(r.config.duration*1000);
+ if(left<=0&&advance){if(r.config.format==='timed')finishTest();else if(!r.loading)testAnswer(null,true)}
+}
+async function prepareTestQuestion(r){
+ if(testRun!==r||!testActive())return;
+ r.loading=true;newRound(true);
+ $('feedback').textContent=r.answers.length?(r.answers.at(-1).correct?'Correct · ':r.answers.at(-1).guess===null?'Time expired · ':'Incorrect · ')+full(r.answers.at(-1).target):'Listen and select the frequency.';
+ await play('target');
+ if(testRun!==r||!testActive())return;
+ if(playing!=='target'){cancelTest('Audio could not start. Check the source and try again.');return}
+ const now=performance.now();r.loading=false;r.status='running';r.questionStart=now;
+ if(!r.deadline||r.config.format==='paced')r.deadline=now+r.config.duration*1000;
+ renderTest();if(testTimer===null)testTimer=setInterval(()=>tickTest(),80);
+}
+function startTest(c){
+ if(!isTestMode()||!device||testActive())return;
+ if(c.mode==='boost'&&c.source==='music'&&!personalMusic){$('testConfigSummary').textContent='Load your recording in Training settings first.';return}
+ if($('testDialog').open)$('testDialog').close();
+ difficultyByMode[mode]=c.level;$('difficulty').value=String(c.level);
+ testPrefs[mode]={format:c.format,duration:c.duration,level:c.level};try{localStorage.setItem('frequency-trainer-test-prefs-v1',JSON.stringify(testPrefs))}catch{}
+ testNotice='';testRun={config:c,status:'starting',loading:true,answers:[],deadline:0,questionStart:0};$('testResults').replaceChildren();targetBins=[];prepareTestQuestion(testRun);
+}
+function testAnswer(f,timeout=false){
+ const r=testRun;if(!r||r.status!=='running'||r.loading)return;
+ const now=performance.now();
+ if(now>=r.deadline&&!timeout){if(r.config.format==='timed'){finishTest();return}f=null;timeout=true}
+ r.answers.push({target,guess:f,correct:f===target,response:timeout?r.config.duration:Math.max(0,(now-r.questionStart)/1000)});
+ if(r.config.format==='paced'&&r.answers.length>=20){finishTest();return}
+ if(r.config.format==='timed'&&now>=r.deadline){finishTest();return}
+ prepareTestQuestion(r);
+}
+function summaryFor(answers){
+ const correct=answers.filter(a=>a.correct).length,missed=answers.filter(a=>a.guess===null).length,guessed=answers.filter(a=>a.guess!==null),errors=guessed.map(a=>12*Math.log2(a.guess/a.target));
+ return {correct,wrong:answers.length-correct-missed,missed,accuracy:answers.length?Math.round(correct/answers.length*100):0,response:guessed.length?guessed.reduce((s,a)=>s+a.response,0)/guessed.length:null,error:errors.length?errors.reduce((s,v)=>s+Math.abs(v),0)/errors.length:null,bias:errors.length?errors.reduce((s,v)=>s+v,0)/errors.length:null};
+}
+function finishTest(){
+ const r=testRun;if(!r||!testActive())return;
+ if(testTimer!==null)clearInterval(testTimer);testTimer=null;r.status='finished';r.loading=false;stopAudio();r.date=Date.now();r.summary=summaryFor(r.answers);
+ const entry={date:r.date,config:r.config,answers:r.answers,summary:r.summary};testHistory.push(entry);testHistory=testHistory.slice(-120);
+ for(const a of r.answers)history.push({mode:r.config.mode,target:a.target,guess:a.guess,correct:a.correct,revealed:false});
+ try{localStorage.setItem('frequency-trainer-tests-v1',JSON.stringify(testHistory));localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}
+ $('feedback').textContent='Test complete.';renderTest();showTestResults(r);
+}
+function resultElement(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el}
+function showTestResults(r){
+ const el=$('testResults'),s=r.summary,c=r.config;el.replaceChildren();
+ el.append(resultElement('h3','Test results'),resultElement('small',configText(c)+' · '+['Easy','Medium','Hard'][c.level]+' · '+(c.format==='timed'?c.duration+'s total':c.duration+'s per question')));
+ const grid=resultElement('div',undefined,'test-result-grid');
+ for(const [label,val] of [['Correct',s.correct],['Incorrect',s.wrong],['Unanswered',s.missed],['Accuracy',r.answers.length?s.accuracy+'%':'—'],['Avg. response',s.response===null?'—':s.response.toFixed(1)+'s'],['Avg. error',s.error===null?'—':s.error.toFixed(1)+' st']]){const box=resultElement('div');box.append(resultElement('small',label),resultElement('strong',String(val)));grid.append(box)}el.append(grid);
+ el.append(resultElement('small',s.bias===null?'No guesses to estimate bias.':'Average signed error: '+(Math.abs(s.bias)<.05?'near zero':Math.abs(s.bias).toFixed(1)+' semitones '+(s.bias>0?'high':'low'))+'.'));
+ el.append(resultElement('h3','Frequency accuracy'));
+ const heat=resultElement('div',undefined,'test-heatmap'),bands=[[20,125,'20–125'],[125,500,'125–500'],[500,2000,'500–2k'],[2000,5000,'2–5k'],[5000,20001,'5–20k']];
+ for(const [lo,hi,label] of bands){const list=r.answers.filter(a=>a.target>=lo&&a.target<hi),n=list.filter(a=>a.correct).length,box=resultElement('div',undefined,'test-heatcell');box.style.background=list.length?'hsl('+Math.round(105*n/list.length)+' 38% 29%)':'#2b3032';box.append(resultElement('strong',list.length?Math.round(100*n/list.length)+'%':'—'),resultElement('small',label+' Hz'),resultElement('small',n+'/'+list.length));heat.append(box)}el.append(heat);
+ const matched=testHistory.filter(x=>benchmarkKey(x.config)===benchmarkKey(c)),rank=x=>x.config.format==='timed'?x.summary.correct-x.summary.wrong/4:x.summary.accuracy;
+ const best=[...matched].sort((a,b)=>rank(b)-rank(a)||b.summary.accuracy-a.summary.accuracy)[0];
+ el.append(resultElement('h3','Benchmark history'),resultElement('small',matched.length+' completed test'+(matched.length===1?'':'s')+' with matching settings. '+(best?'Personal best: '+best.summary.correct+' correct · '+best.summary.accuracy+'% accuracy.':'')));
+ const historyList=resultElement('div',undefined,'test-history');
+ for(const x of matched.slice(-8).reverse()){const line=resultElement('div');line.append(resultElement('span',new Date(x.date).toLocaleDateString()),resultElement('span',x.summary.correct+' correct'),resultElement('strong',x.summary.accuracy+'%'));historyList.append(line)}el.append(historyList);
+ const buttons=resultElement('div',undefined,'test-result-actions'),repeat=resultElement('button','Repeat benchmark','primary'),focus=resultElement('button','Train my weaknesses','outline');
+ repeat.onclick=()=>{restoreTestConfig(c);testRun=null;startTest(c)};
+ focus.disabled=!r.answers.some(a=>!a.correct);focus.onclick=()=>beginTargeted(r);buttons.append(repeat,focus);el.append(buttons);
+}
+function restoreTestConfig(c){
+ if(c.mode==='tone')toneType=c.wave;else{$('source').value=c.source;$('gain').value=c.gain;$('q').value=c.q;$('gain').oninput();$('q').oninput();updatePersonalControls()}
+ $('range').value=c.range;if(c.range==='custom'){$('min').value=c.bounds[0];$('max').value=c.bounds[1]}$('custom').hidden=c.range!=='custom';
+}
+function beginTargeted(r){
+ const c=r.config,centers=[...new Set(r.answers.filter(a=>!a.correct).map(a=>a.target))];if(!centers.length)return;
+ restoreTestConfig(c);testRun=null;testNotice='';unlockTimedTransport();mode=c.mode==='tone'?'practiceTone':'practice';targeted={mode,centers,bag:[]};
+ difficultyByMode[mode]=c.level;updateDifficulty();if(c.mode==='boost')gainByMode[mode]=c.gain;newRound();
+}
+$('testSetupBtn').onclick=openTestSetup;$('testClose').onclick=()=>$('testDialog').close();$('testCancel').onclick=()=>cancelTest();
+$('savedTest').onchange=()=>{if($('savedTest').value==='')return;const c=savedTestConfigs[+$('savedTest').value];if(!c)return;restoreTestConfig(c);$('testFormat').value=c.format;$('testDifficulty').value=String(c.level);updateTestSetup();$('testDuration').value=String(c.duration);$('testConfigSummary').textContent=configText(c)+' · Restored benchmark settings.';refreshMode()};
+$('testFormat').onchange=()=>updateTestSetup();$('testDifficulty').onchange=()=>updateTestSetup();$('testStart').onclick=()=>startTest(testConfig($('testFormat').value,+$('testDuration').value,+$('testDifficulty').value));
+$('endTargeted').onclick=()=>{targeted=null;newRound()};
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(testActive())cancelTest('Test cancelled when the page was hidden.');stopAudio()}scheduleLibraryPreload()});window.addEventListener('pagehide',()=>{if(testActive())cancelTest();stopAudio()});$('deviceBtn').onclick=openDevices;$('deviceSettings').onclick=openDevices;all('[data-device]').forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));$('deviceDialog').addEventListener('cancel',e=>{if(!device)e.preventDefault()});updatePersonalControls();updateDifficulty();updateScores();refreshRanges();openDevices();scheduleLibraryPreload();

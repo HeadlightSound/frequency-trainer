@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **3.4** | Timed EQ and Tone tests | Adds timed and paced challenges, pre-test setup, A440 access, scorecards, frequency heatmaps, benchmark history, and targeted practice. |
 | **3.3** | Harmonic partial labels | Shows the harmonic or subharmonic number underneath each frequency choice. |
 | **3.2** | Harmonic Learn audition buttons | Adds a separate unlimited Listen row for each displayed partial in tone and EQ modes, without selecting an answer. |
 | **3.1** | Expanded audition library and faster cycling | Adds 58 approved CC0 clips (101 total), source note, 24-item look-ahead, up to 16 decoded passages, and continuous Random passage playback. Longer Freesound tracks use 24-second excerpts. |
