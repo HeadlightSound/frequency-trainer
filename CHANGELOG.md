@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **3.8** | Reset all training data | Adds a confirmed global reset and explains browser-local storage; retains the demo audio cache for faster loading. |
 | **3.7** | Live EQ test controls | Gain and Q remain adjustable during EQ tests; neither defines the benchmark or is restored by repeating a benchmark. |
 | **3.6** | Graphic Learn top ratings | Right on for scores of 92 or more; EXACTLY for truly identical frequency or full EQ settings, rather than a rounded score. |
 | **3.5** | Quick test feedback and descriptive graphic ratings | Brief check/cross in timed and paced tests; Graphic Learn shows qualitative match ratings and a typical match instead of numeric percentages. |

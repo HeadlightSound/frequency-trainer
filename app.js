@@ -865,4 +865,11 @@ $('savedTest').onchange=()=>{if($('savedTest').value==='')return;const c=savedTe
 $('testFormat').onchange=()=>updateTestSetup();$('testDifficulty').onchange=()=>updateTestSetup();$('testStart').onclick=()=>startTest(testConfig($('testFormat').value,+$('testDuration').value,+$('testDifficulty').value));
 $('endTargeted').onclick=()=>{targeted=null;newRound()};
 
+$('resetAllData').onclick=()=>{
+ if(!confirm('Reset ALL Frequency Trainer data on this browser? This permanently clears learning progress, test results, benchmarks, saved settings and the current uploaded audio. Other devices and downloaded demo audio are unaffected.'))return;
+ try {
+  for(const key of ["frequency-trainer-learning-v1","frequency-trainer-harmonic-root","frequency-trainer-results-v1","frequency-trainer-tests-v1","frequency-trainer-test-prefs-v1"])localStorage.removeItem(key);
+ }catch(e){$('resetAllStatus').textContent='Could not clear all browser storage. Check your browser settings and try again.';return}
+ stopAudio();location.reload();
+};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(testActive())cancelTest('Test cancelled when the page was hidden.');stopAudio()}scheduleLibraryPreload()});window.addEventListener('pagehide',()=>{if(testActive())cancelTest();stopAudio()});$('deviceBtn').onclick=openDevices;$('deviceSettings').onclick=openDevices;all('[data-device]').forEach(b=>b.onclick=()=>selectDevice(b.dataset.device));$('deviceDialog').addEventListener('cancel',e=>{if(!device)e.preventDefault()});updatePersonalControls();updateDifficulty();updateScores();refreshRanges();openDevices();scheduleLibraryPreload();
