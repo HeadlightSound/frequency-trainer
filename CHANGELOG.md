@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **3.0** | Faster music caching | Preloads 12 randomized passages with parallel downloads, decodes up to eight ahead, persists approved previews on-device, and prioritizes already-ready passages on subsequent draws. |
 | **2.9** | Startup preloading | Starts fetching and, where supported, decoding the shared opening music queue on page load. Hides the redundant built-in recording label. |
 | **2.8** | Anonymous library playback | Hides individual built-in recording titles during use and loading; personal uploads retain their filename. |
 | **2.7** | Spectral balance vocabulary | Play shows overlapping frequency-specific excess and deficiency terms from the supplied chart, along with the tonal effect of a boost or cut. |
