@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **2.2** | Play | Interactive boost/cut EQ with descriptive frequency vocabulary, noise and local recordings. |
 | **2.1** | v21 | Harmonic quiz refreshes choices between rounds, prioritizing five entirely new frequencies when enough partials are available. |
 | [2.0](https://github.com/HeadlightSound/frequency-trainer/commit/5071c5fc37a1021a6671e89896ff9c6f63a884c5) | v20 | Locked-root Harmonic Learn, harmonic explorer, tone/EQ switching. |
 | [1.9](https://github.com/HeadlightSound/frequency-trainer/commit/76dedac86d02fc2960239c725fde4a58e96c1497) | v19 | Enable waveform and noise switching in Learn. |
