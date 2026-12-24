@@ -580,7 +580,7 @@ const vocabBands=[
  [150,250,'Low mids','Warmth · richness · tubbiness','Less congestion · thinner body'],
  [250,400,'Low mids','Thickness · density · mud','More clarity · less fullness'],
  [400,600,'Low mids','Woodiness · substance · boxiness','Less boxiness · hollower tone'],
- [600,800,'Midrange','Bark · character · honk','Less honk · reduced character'],
+ [600,800,'Midrange','Bark · character · honk','Less honk · weaker midrange presence'],
  [800,1200,'Midrange','Growl · definition · nasal','Less nasal · less definition'],
  [1200,2000,'Midrange','Forwardness · intelligibility · tinny','Less forward · potentially distant'],
  [2000,3000,'Upper mids','Attack · articulation · stridency','Softer attack · less articulation'],
@@ -592,6 +592,25 @@ const vocabBands=[
  [16000,20001,'Air','Air · spaciousness · noise','Less air · reduced openness']
 ];
 function playVocabulary(f){return vocabBands.find(b=>f>=b[0]&&f<b[1])||vocabBands[vocabBands.length-1]}
+// Approximate overlapping frequency spans read from the supplied spectral-balance chart.
+// These describe excess or deficiency, not whether a particular EQ move is beneficial.
+const spectralExcess=[
+ [20,100,'Boomy'],[20,370,'Muddy'],[250,800,'Boxy'],
+ [410,2600,'Honky'],[400,2500,'Nasal'],[1800,9500,'Harsh'],[2000,8000,'Sibilant']
+];
+const spectralDeficiency=[
+ [20,210,'Thin'],[20,120,'Anemic'],[55,380,'Wimpy'],
+ [700,20000,'Distant'],[2000,20000,'Dark'],[3000,20000,'Dull']
+];
+function spectralDescription(f,g){
+ const b=playVocabulary(f);
+ if(g===0)return {kind:'',words:b[3].split(' · ').slice(0,2).join(' · '),meaning:'Flat · no boost or cut'};
+ const cut=g<0,spans=cut?spectralDeficiency:spectralExcess;
+ const terms=spans.filter(([lo,hi])=>f>=lo&&f<=hi).map(([, ,word])=>word);
+ // Where the chart has no word, use supplemental auditory vocabulary.
+ const fallback=cut?'Hollow · Scooped':f<12000?'Brittle · Fizzy':'Hissy · Overly bright';
+ return {kind:cut?'Potential deficiency':'Potential excess',words:terms.length?terms.join(' · '):fallback,meaning:(cut?'Cut · ':'Boost · ')+(cut?b[4]:b[3])};
+}
 function drawPlay(){
  if(mode!=='play')return;const canvas=$('playGraph'),w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
  const dpr=window.devicePixelRatio||1;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');if(!c)return;c.scale(dpr,dpr);
@@ -612,9 +631,9 @@ function refreshPlay(){
  $('playFreq').value=Math.round(posAt(playShape.f)*1000);$('playFreqValue').textContent=full(playShape.f);
  $('playGain').value=playShape.g;$('playGainValue').textContent=(playShape.g>0?'+':'')+playShape.g.toFixed(1)+' dB';
  $('playQInfo').textContent='Proportional Q · '+playShape.q.toFixed(2)+' · narrows as gain increases';
- const b=playVocabulary(playShape.f);$('playBand').textContent=b[2]+' · '+full(b[0])+'–'+full(Math.min(b[1],20000));
- $('playWords').textContent=playShape.g>0?b[3]:playShape.g<0?b[4]:b[3].split(' · ').slice(0,2).join(' · ');
- $('playMeaning').textContent=playShape.g>0?'Boost · possible excess at higher gain':playShape.g<0?'Cut · possible loss of character':'Flat · drag up to boost or down to cut';
+ const b=playVocabulary(playShape.f),description=spectralDescription(playShape.f,playShape.g);$('playBand').textContent=b[2]+' · '+full(b[0])+'–'+full(Math.min(b[1],20000))+(description.kind?' · '+description.kind:'');
+ $('playWords').textContent=description.words;
+ $('playMeaning').textContent=description.meaning;
  $('playWords').style.color=playShape.g<0?'#70cdeb':'#c9ef4e';drawPlay();
 }
 function proportionalQ(gain){return .65*Math.pow(4,Math.abs(gain)/18)}

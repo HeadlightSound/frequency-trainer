@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **2.7** | Spectral balance vocabulary | Play shows overlapping frequency-specific excess and deficiency terms from the supplied chart, along with the tonal effect of a boost or cut. |
 | **2.6** | Queue preloading | Automatically preloads the current and next two queued library passages, with a bounded decoded and compressed cache and priority for foreground playback. |
 | **2.5** | Random music | Removes individual track pickers; automatically draws library passages, with a 75% combined first-draw chance for the three supplied recordings and a Random passage button. |
 | **2.4** | Personal audio + proportional Q | One local recording is reusable across all music-capable modes; Play uses gain-dependent proportional Q instead of a bandwidth slider. |
