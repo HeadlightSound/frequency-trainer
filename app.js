@@ -399,9 +399,9 @@ async function play(which){
    out.gain.cancelScheduledValues(ctx.currentTime);out.gain.setValueAtTime(0,ctx.currentTime);out.gain.setTargetAtTime(volume(which),ctx.currentTime,.03);sourceNode.start();updatePlayback(which)
  }catch(e){if(token!==audioToken)return;$('audioError').textContent='Audio could not start: '+e.message;stopAudio()}
 }
-function record(f,correct,revealed,score){history.push({mode,target,guess:f,correct,revealed,score,submode:mode==='graphic'?graphicMode:undefined});streak=correct?streak+1:0;try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}updateScores()}
+function record(f,correct,revealed,score,rating){history.push({mode,target,guess:f,correct,revealed,score,rating,submode:mode==='graphic'?graphicMode:undefined});streak=correct?streak+1:0;try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}updateScores()}
 function answer(f,revealed=false){if(isTestMode()){if(!revealed)testAnswer(f);return}if(done||(mode==='harmonic'&&!harmonicReady))return;done=true;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'');if(mode==='harmonic'){$('feedback').textContent+=' · '+harmonicRatioLabel(harmonicPool.find(item=>item.f===target));}}
-function updateScores(){const records=history.filter(r=>r.mode===mode&&(mode!=='graphic'||(r.submode||'curve')===graphicMode)),count=records.length,correct=records.filter(r=>r.correct).length;let currentStreak=0;for(let i=records.length-1;i>=0&&records[i].correct;i--)currentStreak++;$('accuracyLabel').textContent=mode==='graphic'?'AVG SCORE':'ACCURACY';$('accuracy').textContent=count?Math.round(mode==='graphic'?records.reduce((sum,r)=>sum+(r.score??0),0)/count:correct/count*100)+'%':'—';$('streak').textContent=currentStreak;$('answered').textContent=count}
+function updateScores(){const records=history.filter(r=>r.mode===mode&&(mode!=='graphic'||(r.submode||'curve')===graphicMode)),count=records.length,correct=records.filter(r=>r.correct).length;let currentStreak=0;for(let i=records.length-1;i>=0&&records[i].correct;i--)currentStreak++;$('accuracyLabel').textContent=mode==='graphic'?'TYPICAL MATCH':'ACCURACY';if(mode==='graphic'){const ranks=records.filter(r=>!r.revealed).map(graphicRecordRank).sort((a,b)=>a-b);$('accuracy').textContent=ranks.length?graphicRatingNames[ranks[Math.floor((ranks.length-1)/2)]]:'—'}else $('accuracy').textContent=count?Math.round(correct/count*100)+'%':'—';$('streak').textContent=currentStreak;$('answered').textContent=count}
 function frequencyBand(f){const limits=[20,63,125,250,500,1000,2000,4000,8000,16000,20001];let i=limits.findIndex((v,n)=>n<limits.length-1&&f>=v&&f<limits[n+1]);if(i<0)return full(f);return full(limits[i])+'–'+full(limits[i+1]===20001?20000:limits[i+1])}
 function showStats(){let el=$('statRows');el.replaceChildren();if(!history.length){el.textContent='No answers yet. Start a round to build your listening profile.'}else{const groups={};for(let h of history){let key=(h.mode==='graphic'?'GRAPHIC '+((h.submode||'curve')==='frequency'?'FREQUENCY':'CURVE'):configs[h.mode]?.[0]||({cut:'EQ CUT (past)',match:'EQ MATCH (past)'})[h.mode]||h.mode)+' · '+frequencyBand(h.target);let g=groups[key]??={n:0,c:0};g.n++;if(h.correct)g.c++}for(let [key,g] of Object.entries(groups).sort((a,b)=>a[1].c/a[1].n-b[1].c/b[1].n)){let row=document.createElement('div');row.className='statline';let name=document.createElement('span');name.textContent=key;let track=document.createElement('div');track.className='track';let bar=document.createElement('i');bar.style.width=g.c/g.n*100+'%';track.append(bar);let result=document.createElement('span');result.textContent=g.c+'/'+g.n;row.append(name,track,result);el.append(row)}}$('stats').showModal()}
 all('[data-mode]').forEach(b=>b.onclick=()=>{
@@ -489,6 +489,10 @@ function curveDb(f,shape,rate=ctx?.sampleRate||48000){
  const mag=(b0,b1,b2)=>Math.hypot(b0+b1*Math.cos(w)+b2*Math.cos(2*w),b1*Math.sin(w)+b2*Math.sin(2*w));
  return 20*Math.log10(mag(1+alpha*A,-2*c,1-alpha*A)/mag(1+alpha/A,-2*c,1-alpha/A));
 }
+const graphicRatingNames=['Way off','Off','Decent','Close','Very close'];
+function frequencyRating(guess,answer){const st=Math.abs(12*Math.log2(guess/answer));return st<=1.5?4:st<=3?3:st<=6?2:st<=12?1:0}
+function curveRating(score){return score>=90?4:score>=75?3:score>=50?2:score>=30?1:0}
+function graphicRecordRank(r){return Number.isInteger(r.rating)?r.rating:r.submode==='frequency'&&r.guess>0&&r.target>0?frequencyRating(r.guess,r.target):curveRating(r.score??0)}
 function graphicScore(a,b,tone,level){
  if(tone){const distance=Math.abs(perceptual(a.f)-perceptual(b.f));return Math.round(100*2**(-distance/[2.4,1.5,.9][level]))}
  let diff=0,total=0;
@@ -540,10 +544,11 @@ function changeGraphic(key,value){
 function finishGraphic(revealed=false){
  if(done||mode!=='graphic')return;done=true;
  const score=revealed?0:graphicScore(graphicGuess,graphicHidden,graphicKind==='tone'||graphicMode==='frequency',Number($('difficulty').value));
- record(graphicGuess.f,!revealed&&score>=80,revealed,score);learnResult(!revealed&&score>=80,revealed);
- $('reveal').disabled=true;$('feedback').className='feedback '+(score>=80?'good':'');
+ const frequencyOnly=graphicKind==='tone'||graphicMode==='frequency',rating=frequencyOnly?frequencyRating(graphicGuess.f,target):curveRating(score);
+ record(graphicGuess.f,!revealed&&score>=80,revealed,score,revealed?undefined:rating);learnResult(!revealed&&score>=80,revealed);
+ $('reveal').disabled=true;$('feedback').className='feedback '+(!revealed&&rating>=3?'good':!revealed&&rating<=1?'bad':'');
  const info=graphicKind==='tone'||graphicMode==='frequency'?full(target):full(target)+' · +'+graphicHidden.g+' dB · Q '+graphicHidden.q.toFixed(1);
- $('feedback').textContent=(revealed?'Answer: ':score+'% match · Answer: ')+info+'. Your guess: '+full(graphicGuess.f)+(graphicKind==='eq'&&graphicMode==='curve'?' · +'+graphicGuess.g+' dB · Q '+graphicGuess.q.toFixed(1):'')+'.'+(!revealed&&score>=80&&graphicMode==='frequency'&&(graphicAuditioned||anchorUsed)?' Assisted match — try without preview to build mastery.':'');refreshGraphic();
+ $('feedback').textContent=(revealed?'Answer: ':graphicRatingNames[rating]+' · Answer: ')+info+'. Your guess: '+full(graphicGuess.f)+(graphicKind==='eq'&&graphicMode==='curve'?' · +'+graphicGuess.g+' dB · Q '+graphicGuess.q.toFixed(1):'')+'.'+(!revealed&&score>=80&&graphicMode==='frequency'&&(graphicAuditioned||anchorUsed)?' Assisted match — try without preview to build mastery.':'');refreshGraphic();
 }
 $('graphicType').onchange=()=>{graphicBag=[];newRound()};
 $('graphicCheck').onclick=()=>finishGraphic();
@@ -730,7 +735,9 @@ if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>drawPlay()).observ
 
 
 /* Timed challenges and matching local benchmarks. */
-let testRun=null,testNotice='',testTimer=null,targeted=null,testHistory=[],testPrefs={};
+let testRun=null,testNotice='',testTimer=null,targeted=null,testHistory=[],testPrefs={},testFlashTimer=null;
+function clearTestFlash(){if(testFlashTimer!==null)clearTimeout(testFlashTimer);testFlashTimer=null;const el=$('testFlash');el.className='test-flash';el.textContent='';el.removeAttribute('aria-label');if(!testActive())el.hidden=true}
+function flashTestResult(correct){clearTestFlash();const el=$('testFlash');el.textContent=correct?'✓':'×';el.setAttribute('aria-label',correct?'Correct':'Incorrect');void el.offsetWidth;el.classList.add(correct?'flash-correct':'flash-wrong');testFlashTimer=setTimeout(clearTestFlash,550)}
 try{testHistory=JSON.parse(localStorage.getItem('frequency-trainer-tests-v1')||'[]');if(!Array.isArray(testHistory))testHistory=[]}catch{}
 try{testPrefs=JSON.parse(localStorage.getItem('frequency-trainer-test-prefs-v1')||'{}')||{}}catch{}
 const testActive=()=>!!testRun&&['starting','running'].includes(testRun.status);
@@ -757,7 +764,7 @@ function openTestSetup(){
 function unlockTimedTransport(){for(const id of ['target','ref','stop','a440'])$(id).disabled=false}
 function renderTest(){
  const isTest=isTestMode(),active=isTest&&testActive(),r=testRun;
- $('testPanel').hidden=!isTest;$('targetedPanel').hidden=!(targeted&&mode===targeted.mode);
+ $('testPanel').hidden=!isTest;$('testFlash').hidden=!isTest||(!active&&testFlashTimer===null);if(!isTest||(!active&&r?.status!=='finished'))clearTestFlash();$('targetedPanel').hidden=!(targeted&&mode===targeted.mode);
  for(const id of testLocks)$(id).disabled=active;
  if(!isTest)return;
  $('nextrow').hidden=true;$('auditionSection').hidden=true;$('difficultyField').hidden=true;$('scorePanel').hidden=true;
@@ -765,7 +772,7 @@ function renderTest(){
  $('testResults').hidden=!(r&&r.status==='finished');
  $('testClockLabel').textContent=r?(r.config.format==='timed'?'TIME LEFT':'TIME PER FREQUENCY'):'TEST';
  $('testClock').textContent=r&&r.status==='finished'?'Done':active?'Ready…':'—';
- $('testTally').textContent=active?(r.answers.length+1)+(r.config.format==='paced'?' / 20':' · '+r.answers.filter(a=>a.correct).length+' correct'):'';
+ $('testTally').textContent=active?(r.answers.length+1)+(r.config.format==='paced'?' / 20':''):'';
  $('testMessage').textContent=testNotice||(active?'A440 and replay are available throughout.':r?.status==='finished'?'Repeat this benchmark or practice missed frequencies.':'Choose a format, duration and difficulty to begin.');
  $('target').disabled=!active||r.loading;$('ref').disabled=!active||r.loading;$('stop').disabled=!active||r.loading;$('a440').disabled=!!(active&&r.loading);
  all('#choices button').forEach(b=>b.disabled=!active||r.loading);
@@ -786,7 +793,7 @@ function tickTest(advance=true){
 async function prepareTestQuestion(r){
  if(testRun!==r||!testActive())return;
  r.loading=true;newRound(true);
- $('feedback').textContent=r.answers.length?(r.answers.at(-1).correct?'Correct · ':r.answers.at(-1).guess===null?'Time expired · ':'Incorrect · ')+full(r.answers.at(-1).target):'Listen and select the frequency.';
+ $('feedback').textContent='Listen and select the frequency.';
  await play('target');
  if(testRun!==r||!testActive())return;
  if(playing!=='target'){cancelTest('Audio could not start. Check the source and try again.');return}
@@ -807,6 +814,7 @@ function testAnswer(f,timeout=false){
  const now=performance.now();
  if(now>=r.deadline&&!timeout){if(r.config.format==='timed'){finishTest();return}f=null;timeout=true}
  r.answers.push({target,guess:f,correct:f===target,response:timeout?r.config.duration:Math.max(0,(now-r.questionStart)/1000)});
+ flashTestResult(f===target);
  if(r.config.format==='paced'&&r.answers.length>=20){finishTest();return}
  if(r.config.format==='timed'&&now>=r.deadline){finishTest();return}
  prepareTestQuestion(r);
