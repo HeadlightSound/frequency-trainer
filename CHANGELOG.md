@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **2.5** | Random music | Removes individual track pickers; automatically draws library passages, with a 75% combined first-draw chance for the three supplied recordings and a Random passage button. |
 | **2.4** | Personal audio + proportional Q | One local recording is reusable across all music-capable modes; Play uses gain-dependent proportional Q instead of a bandwidth slider. |
 | **2.3** | Music library | Adds 43 music passages (three supplied recordings followed by 40 approved CC0 clips), with crossfaded repeating loops in Play, EQ training, and optional Learn music rounds. |
 | **2.2** | Play | Interactive boost/cut EQ with descriptive frequency vocabulary, noise and local recordings. |
