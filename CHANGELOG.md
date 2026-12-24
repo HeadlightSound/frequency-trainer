@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **2.4** | Personal audio + proportional Q | One local recording is reusable across all music-capable modes; Play uses gain-dependent proportional Q instead of a bandwidth slider. |
 | **2.3** | Music library | Adds 43 music passages (three supplied recordings followed by 40 approved CC0 clips), with crossfaded repeating loops in Play, EQ training, and optional Learn music rounds. |
 | **2.2** | Play | Interactive boost/cut EQ with descriptive frequency vocabulary, noise and local recordings. |
 | **2.1** | v21 | Harmonic quiz refreshes choices between rounds, prioritizing five entirely new frequencies when enough partials are available. |
