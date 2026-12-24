@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **3.1** | Expanded audition library and faster cycling | Adds 58 approved CC0 clips (101 total), source note, 24-item look-ahead, up to 16 decoded passages, and continuous Random passage playback. Longer Freesound tracks use 24-second excerpts. |
 | **3.0** | Faster music caching | Preloads 12 randomized passages with parallel downloads, decodes up to eight ahead, persists approved previews on-device, and prioritizes already-ready passages on subsequent draws. |
 | **2.9** | Startup preloading | Starts fetching and, where supported, decoding the shared opening music queue on page load. Hides the redundant built-in recording label. |
 | **2.8** | Anonymous library playback | Hides individual built-in recording titles during use and loading; personal uploads retain their filename. |
