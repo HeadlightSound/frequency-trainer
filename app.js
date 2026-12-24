@@ -489,10 +489,11 @@ function curveDb(f,shape,rate=ctx?.sampleRate||48000){
  const mag=(b0,b1,b2)=>Math.hypot(b0+b1*Math.cos(w)+b2*Math.cos(2*w),b1*Math.sin(w)+b2*Math.sin(2*w));
  return 20*Math.log10(mag(1+alpha*A,-2*c,1-alpha*A)/mag(1+alpha/A,-2*c,1-alpha/A));
 }
-const graphicRatingNames=['Way off','Off','Decent','Close','Very close'];
+const graphicRatingNames=['Way off','Off','Decent','Close','Very close','Right on','EXACTLY'];
 function frequencyRating(guess,answer){const st=Math.abs(12*Math.log2(guess/answer));return st<=1.5?4:st<=3?3:st<=6?2:st<=12?1:0}
 function curveRating(score){return score>=90?4:score>=75?3:score>=50?2:score>=30?1:0}
-function graphicRecordRank(r){return Number.isInteger(r.rating)?r.rating:r.submode==='frequency'&&r.guess>0&&r.target>0?frequencyRating(r.guess,r.target):curveRating(r.score??0)}
+function graphicMatchRating(a,b,frequencyOnly,score){const exact=a.f===b.f&&(frequencyOnly||(a.g===b.g&&a.q===b.q));return exact?6:score>=92?5:frequencyOnly?frequencyRating(a.f,b.f):curveRating(score)}
+function graphicRecordRank(r){if(r.rating===6||r.submode==='frequency'&&r.guess===r.target&&r.guess>0)return 6;if(r.score>=92)return 5;return Number.isInteger(r.rating)?r.rating:r.submode==='frequency'&&r.guess>0&&r.target>0?frequencyRating(r.guess,r.target):curveRating(r.score??0)}
 function graphicScore(a,b,tone,level){
  if(tone){const distance=Math.abs(perceptual(a.f)-perceptual(b.f));return Math.round(100*2**(-distance/[2.4,1.5,.9][level]))}
  let diff=0,total=0;
@@ -544,7 +545,7 @@ function changeGraphic(key,value){
 function finishGraphic(revealed=false){
  if(done||mode!=='graphic')return;done=true;
  const score=revealed?0:graphicScore(graphicGuess,graphicHidden,graphicKind==='tone'||graphicMode==='frequency',Number($('difficulty').value));
- const frequencyOnly=graphicKind==='tone'||graphicMode==='frequency',rating=frequencyOnly?frequencyRating(graphicGuess.f,target):curveRating(score);
+ const frequencyOnly=graphicKind==='tone'||graphicMode==='frequency',rating=graphicMatchRating(graphicGuess,graphicHidden,frequencyOnly,score);
  record(graphicGuess.f,!revealed&&score>=80,revealed,score,revealed?undefined:rating);learnResult(!revealed&&score>=80,revealed);
  $('reveal').disabled=true;$('feedback').className='feedback '+(!revealed&&rating>=3?'good':!revealed&&rating<=1?'bad':'');
  const info=graphicKind==='tone'||graphicMode==='frequency'?full(target):full(target)+' · +'+graphicHidden.g+' dB · Q '+graphicHidden.q.toFixed(1);

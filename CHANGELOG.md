@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **3.6** | Graphic Learn top ratings | Right on for scores of 92 or more; EXACTLY for truly identical frequency or full EQ settings, rather than a rounded score. |
 | **3.5** | Quick test feedback and descriptive graphic ratings | Brief check/cross in timed and paced tests; Graphic Learn shows qualitative match ratings and a typical match instead of numeric percentages. |
 | **3.4** | Timed EQ and Tone tests | Adds timed and paced challenges, pre-test setup, A440 access, scorecards, frequency heatmaps, benchmark history, and targeted practice. |
 | **3.3** | Harmonic partial labels | Shows the harmonic or subharmonic number underneath each frequency choice. |
