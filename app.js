@@ -6,7 +6,7 @@ let device=null;
 const difficultyByMode={practice:0,practiceTone:0,boost:1,tone:1,learn:0,graphic:0,harmonic:0},gainByMode={practice:12,practiceTone:9,boost:9,tone:9,learn:12,graphic:12,harmonic:12};
 let usedHints=new Set(),anchorUsed=false,learnKind='noise',learnNoise='pink',learnBag=[],learningProfiles={},learnProfile=null,learnMusic=null;
 try{learningProfiles=JSON.parse(localStorage.getItem('frequency-trainer-learning-v1')||'{}')||{}}catch{}
-let harmonicMidi=69,harmonicKind='tone',harmonicNoise='pink',harmonicBag=[],harmonicPool=[],harmonicRefFreq=440,harmonicKey='',harmonicReady=true,harmonicSwipe=null,suppressWaveClick=false;
+let harmonicMidi=69,harmonicKind='tone',harmonicNoise='pink',harmonicBag=[],harmonicPrevious=[],harmonicPool=[],harmonicRefFreq=440,harmonicKey='',harmonicReady=true,harmonicSwipe=null,suppressWaveClick=false;
 try{const saved=Number(localStorage.getItem('frequency-trainer-harmonic-root'));if(saved>=24&&saved<=96)harmonicMidi=saved}catch{}
 let graphicMode='frequency',graphicAuditioned=false,graphicKind='eq',graphicBag=[],graphicHidden={f:1000,g:12,q:1.4},graphicGuess={f:1000,g:6,q:1.4},graphicGeometry=null;
 let auditionFreq=null,toneType="sine";
@@ -420,25 +420,31 @@ function harmonicCatalog(root,lo,hi,level){
 }
 function harmonicOptions(lo,hi,level){
  const root=rootHz();let pool=harmonicCatalog(root,lo,hi,level);
- // A restricted listening range may leave fewer than five beginner partials.
- // Expand only to the next tier if necessary; never invent unrelated frequencies.
- if(pool.length<5&&level<2)pool=harmonicCatalog(root,lo,hi,level+1);
+ // Ten available choices are needed to offer two non-overlapping sets of five.
+ // Expand the harmonic catalog only as much as necessary; the chosen level still
+ // governs perceptual distance between the answer choices.
+ for(let tier=level+1;pool.length<10&&tier<=2;tier++)pool=harmonicCatalog(root,lo,hi,tier);
  harmonicPool=pool;harmonicReady=pool.length>=2;
- if(!harmonicReady){target=pool[0]?.f||root;return []}
- const key=harmonicMidi+':'+lo+':'+hi+':'+level;
- if(key!==harmonicKey||!harmonicBag.length){harmonicKey=key;harmonicBag=shuffle(pool.map(item=>item.f));if(harmonicBag.length>1&&harmonicBag[0]===target)harmonicBag.push(harmonicBag.shift())}
- target=harmonicBag.shift();
- const result=[target],remaining=pool.map(item=>item.f).filter(f=>f!==target),distance=(a,b)=>Math.abs(perceptual(a)-perceptual(b)),minGap=[2.7,1.5,.75][level];
- // Easy favors spread. Medium and hard favor nearby choices, but avoid
- // selecting auditory near-duplicates when a better-spaced alternative exists.
+ if(!harmonicReady){target=pool[0]?.f||root;harmonicPrevious=[];return []}
+ const key=harmonicMidi+':'+lo+':'+hi+':'+level,allFreq=pool.map(item=>item.f);
+ if(key!==harmonicKey){harmonicKey=key;harmonicBag=[];harmonicPrevious=[]}
+ const fresh=allFreq.filter(f=>!harmonicPrevious.includes(f));
+ const targets=fresh.length?fresh:allFreq.filter(f=>f!==target);
+ if(!harmonicBag.length)harmonicBag=shuffle(allFreq);
+ let index=harmonicBag.findIndex(f=>targets.includes(f));
+ if(index<0){target=shuffle(targets)[0];}
+ else{target=harmonicBag.splice(index,1)[0]}
+ const result=[target],remaining=allFreq.filter(f=>f!==target),distance=(a,b)=>Math.abs(perceptual(a)-perceptual(b)),minGap=[2.7,1.5,.75][level];
+ // Exhaust unused items before considering any from the preceding question.
+ // Easy favors spread; medium/hard prefer nearby but discernible alternatives.
  while(result.length<5&&remaining.length){
+  const unused=remaining.filter(f=>!harmonicPrevious.includes(f)),available=unused.length?unused:remaining;
   const gap=f=>Math.min(...result.map(g=>distance(f,g)));
-  const eligible=remaining.filter(f=>gap(f)>=minGap);
-  const candidates=eligible.length?eligible:remaining;
+  const eligible=available.filter(f=>gap(f)>=minGap),candidates=eligible.length?eligible:available;
   const next=candidates.reduce((x,y)=>level===0||!eligible.length?(gap(y)>gap(x)?y:x):(distance(y,target)<distance(x,target)?y:x));
   result.push(next);remaining.splice(remaining.indexOf(next),1)
  }
- return result.sort((a,b)=>a-b);
+ harmonicPrevious=result.slice();return result.sort((a,b)=>a-b);
 }
 function randomizeHarmonic(){
  const level=Number($('difficulty').value),[lo,hi]=selectedRange(),[deviceLo,deviceHi]=devices[device||'headphones'].range;
@@ -448,7 +454,7 @@ function randomizeHarmonic(){
  if(!eligible.length){$('feedback').textContent='No suitable root for this range. Choose a wider frequency range.';return}
  harmonicMidi=eligible[Math.floor(Math.random()*eligible.length)];
  try{localStorage.setItem('frequency-trainer-harmonic-root',String(harmonicMidi))}catch{}
- harmonicBag=[];newRound();
+ harmonicBag=[];harmonicPrevious=[];newRound();
 }
 function playHarmonicReference(f){
  if(playing==='harmonicRef'&&harmonicRefFreq===f){stopAudio();return}

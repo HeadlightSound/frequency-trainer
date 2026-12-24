@@ -1,0 +1,12 @@
+# Frequency Trainer — Version history
+
+Versions use decimal notation. Earlier commit messages retain their original version numbers so that existing history and deployments remain intact.
+
+| Version | Original label | Changes |
+|---|---|---|
+| **2.1** | v21 | Harmonic quiz refreshes choices between rounds, prioritizing five entirely new frequencies when enough partials are available. |
+| [2.0](https://github.com/HeadlightSound/frequency-trainer/commit/5071c5fc37a1021a6671e89896ff9c6f63a884c5) | v20 | Locked-root Harmonic Learn, harmonic explorer, tone/EQ switching. |
+| [1.9](https://github.com/HeadlightSound/frequency-trainer/commit/76dedac86d02fc2960239c725fde4a58e96c1497) | v19 | Enable waveform and noise switching in Learn. |
+| [1.8](https://github.com/HeadlightSound/frequency-trainer/commit/dfa5158d403142713ce1b7e8f9e8cdbd92bd5af7) | v18 | First complete GitHub release; progressive Graphic Learn, frequency-only/full-curve scoring, and master reset. |
+
+Versions 1.7 and earlier correspond to the earlier ChatGPT-hosted iterations (v17 and earlier). They were not imported as individual commits when the GitHub repository was created.
