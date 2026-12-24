@@ -193,7 +193,7 @@ function trimLibraryCache(cache,sizeOf,maxBytes,maxEntries){
 async function fetchLibraryBytes(entry){
  if(libraryRaw.has(entry.url)){const bytes=libraryRaw.get(entry.url);libraryRaw.delete(entry.url);libraryRaw.set(entry.url,bytes);return bytes}
  if(libraryRawPending.has(entry.url))return libraryRawPending.get(entry.url);
- const pending=(async()=>{const res=await fetch(entry.url);if(!res.ok)throw new Error('Unable to load '+entry.title);const bytes=await res.arrayBuffer();libraryRaw.set(entry.url,bytes);trimLibraryCache(libraryRaw,b=>b.byteLength,24*1024*1024,6);return bytes})();
+ const pending=(async()=>{const res=await fetch(entry.url);if(!res.ok)throw new Error('Unable to load the musical passage');const bytes=await res.arrayBuffer();libraryRaw.set(entry.url,bytes);trimLibraryCache(libraryRaw,b=>b.byteLength,24*1024*1024,6);return bytes})();
  libraryRawPending.set(entry.url,pending);try{return await pending}finally{libraryRawPending.delete(entry.url)}
 }
 async function loadLibraryEntry(entry){
@@ -268,7 +268,7 @@ function refreshMode(){
  $('ref').hidden=isToneMode();$('ref').innerHTML='<span class="playicon">▶</span> '+(free?'Original':'Original');$('target').innerHTML='<span class="playicon">▶</span> '+(isToneMode()?((isPracticeMode()||graphic||harmonic)?'Mystery tone':'Play tone'):(isPracticeMode()||graphic||harmonic)?'Mystery boost':free?'EQ on':'Processed');$('transport').style.gridTemplateColumns=isToneMode()?'minmax(0,1fr) 44px':'';
  $('auditionSection').hidden=!isPracticeMode();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
  $('difficultyField').hidden=mode==='learn'||free;$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn'||harmonic||free;$('eqSettings').hidden=(isToneMode()&&!graphic)||free;$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
- $('randomPassage').hidden=!librarySection();$('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=activeSource()==='music'&&!isToneMode()?(activeLibraryEntry()?.title||personalName||'Personal recording'):harmonic?'Swipe: tone / EQ · Tap: '+(isToneMode()?'waveform':'noise type'):isToneMode()?'Tap to change waveform':'Tap to change noise type';$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+'. '+$('noiseHint').textContent);$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
+ $('randomPassage').hidden=!librarySection();$('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=activeSource()==='music'&&!isToneMode()?(activeLibraryEntry()?'Music library':personalName||'Personal recording'):harmonic?'Swipe: tone / EQ · Tap: '+(isToneMode()?'waveform':'noise type'):isToneMode()?'Tap to change waveform':'Tap to change noise type';$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+'. '+$('noiseHint').textContent);$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
  all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});scheduleLibraryPreload()
 }
 function ensureAudio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('Web Audio is not supported by this browser.');ctx=new AC();out=ctx.createGain();out.gain.value=0;const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-3;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=.003;limiter.release.value=.08;out.connect(limiter);limiter.connect(ctx.destination)}return ctx}
@@ -310,7 +310,7 @@ async function play(which){
  if(isAnchor(playing)||isAnchor(which))stopAudio();
  try{
    const token=++audioToken;ensureAudio();await ctx.resume();if(token!==audioToken)return;
-   let loadedMusic=null;if(!isAnchor(which)&&!isToneMode()&&activeSource()==='music'){loadedMusic=activeMusic();if(!loadedMusic){const entry=activeLibraryEntry();if(!entry){$('audioError').textContent='Choose your audio file before playing.';return}$('audioError').textContent='Loading '+entry.title+'…';loadedMusic=await loadLibraryEntry(entry);if(token!==audioToken)return;}}
+   let loadedMusic=null;if(!isAnchor(which)&&!isToneMode()&&activeSource()==='music'){loadedMusic=activeMusic();if(!loadedMusic){const entry=activeLibraryEntry();if(!entry){$('audioError').textContent='Choose your audio file before playing.';return}$('audioError').textContent='Loading musical passage…';loadedMusic=await loadLibraryEntry(entry);if(token!==audioToken)return;}}
    $('audioError').textContent='';
    if(sourceNode){setFilter(which);updatePlayback(which);return}
    filter=ctx.createBiquadFilter();filter.type='peaking';
