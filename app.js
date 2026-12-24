@@ -321,7 +321,10 @@ function newRound(){
  const labels=options.map(fmt),precise=new Set(labels).size!==labels.length;
  for(let f of options){
   const b=document.createElement('button'),label=precise?Number(f.toPrecision(8)).toString():fmt(f),name=precise?label+' Hz':full(f);
-  b.dataset.freq=f;b.textContent=label;b.setAttribute('aria-label',name);b.onclick=()=>answer(f);$('choices').append(b);
+  b.dataset.freq=f;b.textContent=label;
+  const partial=mode==='harmonic'?harmonicPool.find(item=>item.f===f):null;
+  if(partial){const badge=document.createElement('span');badge.className='partial-label';badge.textContent=harmonicPartialLabel(partial);b.classList.add('partial-choice');b.append(badge);}
+  b.setAttribute('aria-label',name+(partial?', '+harmonicRatioLabel(partial):''));b.onclick=()=>answer(f);$('choices').append(b);
   if(hasAuditionChoices()){
    const listen=document.createElement('button');listen.dataset.freq=f;listen.innerHTML='<span aria-hidden="true">▶</span><span class="audition-text">Listen</span>';
    listen.setAttribute('aria-label','Audition '+name);listen.setAttribute('aria-pressed','false');listen.onclick=()=>chooseCandidate(f);$('auditionChoices').append(listen);
@@ -332,7 +335,7 @@ function newRound(){
 function refreshMode(){
  const free=mode==='play',harmonic=mode==='harmonic',graphic=mode==='graphic',c=configs[mode];$('playSourcePanel').hidden=!free;$('playPanel').hidden=!free;$('nextrow').hidden=free;$('feedback').hidden=free;$('scorePanel').hidden=free;$('round').parentElement.hidden=free;$('harmonicRootPanel').hidden=!harmonic;$('harmonicSeriesPanel').hidden=!harmonic;$('waveform').classList.toggle('harmonic-wave',harmonic);$('target').disabled=harmonic&&!harmonicReady;$('graphicPanel').hidden=!graphic;$('graphicSettings').hidden=!graphic;$('answerHeader').hidden=graphic||free;$('choices').hidden=graphic||free;$('gainField').hidden=graphic||free;$('qField').hidden=graphic||free;$('modeLabel').textContent=c[0];$('prompt').textContent=c[1];$('desc').textContent=graphic?(graphicMode==='frequency'?'Find the frequency on the graph. Only frequency counts toward your score; match without preview to build mastery.':'Match the frequency, gain and bandwidth of the mystery sound.'):c[2];
  $('ref').hidden=isToneMode();$('ref').innerHTML='<span class="playicon">▶</span> '+(free?'Original':'Original');$('target').innerHTML='<span class="playicon">▶</span> '+(isToneMode()?((isPracticeMode()||graphic||harmonic)?'Mystery tone':'Play tone'):(isPracticeMode()||graphic||harmonic)?'Mystery boost':free?'EQ on':'Processed');$('transport').style.gridTemplateColumns=isToneMode()?'minmax(0,1fr) 44px':'';
- $('auditionSection').hidden=!hasAuditionChoices();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
+ $('auditionSection').hidden=!hasAuditionChoices();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent=harmonic?'Hz · partial':'in Hz';
  $('difficultyField').hidden=mode==='learn'||free;$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn'||harmonic||free;$('eqSettings').hidden=(isToneMode()&&!graphic)||free;$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
  $('randomPassage').hidden=!librarySection();$('musicLicenseNote').hidden=!librarySection();$('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=activeSource()==='music'&&!isToneMode()?(activeLibraryEntry()?'':personalName||'Personal recording'):harmonic?'Swipe: tone / EQ · Tap: '+(isToneMode()?'waveform':'noise type'):isToneMode()?'Tap to change waveform':'Tap to change noise type';$('noiseHint').hidden=!$('noiseHint').textContent;$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+($('noiseHint').textContent?'. '+$('noiseHint').textContent:''));$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
  all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});scheduleLibraryPreload()
@@ -569,6 +572,7 @@ function isAnchor(which){return which==='a440'||which==='harmonicRef'}
 function rootHz(midi=harmonicMidi){return 440*2**((midi-69)/12)}
 function rootName(midi=harmonicMidi){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][midi%12]+(Math.floor(midi/12)-1)}
 function harmonicRatioLabel(item){return !item?'':item.n===1?'Fundamental (×1)':item.n>0?'Harmonic '+item.n+' (×'+item.n+')':'Subharmonic (÷'+(-item.n)+')'}
+function harmonicPartialLabel(item){return item.n===1?'H1 · root':item.n>1?'H'+item.n:'÷'+(-item.n)}
 function harmonicCatalog(root,lo,hi,level){
  const up=[4,8,16][level],down=[3,5,8][level],items=[];
  for(let n=1;n<=up;n++)items.push({n,f:root*n});
