@@ -192,7 +192,7 @@ function refreshMode(){
  $('ref').hidden=isToneMode();$('target').innerHTML='<span class="playicon">▶</span> '+(isToneMode()?((isPracticeMode()||graphic)?'Mystery tone':'Play tone'):(isPracticeMode()||graphic)?'Mystery boost':'Processed');$('transport').style.gridTemplateColumns=isToneMode()?'minmax(0,1fr) 44px':'';
  $('auditionSection').hidden=!isPracticeMode();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
  $('difficultyField').hidden=mode==='learn';$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn';$('eqSettings').hidden=isToneMode();$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
- $('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=mode==='learn'&&!isToneMode()?'Randomized audio example':isToneMode()?'Tap to change waveform':'Tap to change noise type';$('waveform').disabled=mode==='learn'&&!isToneMode();$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+'. '+$('noiseHint').textContent);$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
+ $('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=isToneMode()?'Tap to change waveform':'Tap to change noise type';$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+'. '+$('noiseHint').textContent);$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
  all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)})
 }
 function ensureAudio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('Web Audio is not supported by this browser.');ctx=new AC();out=ctx.createGain();out.gain.value=0;const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-3;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=.003;limiter.release.value=.08;out.connect(limiter);limiter.connect(ctx.destination)}return ctx}
@@ -283,13 +283,14 @@ function cycleTone(){
  refreshMode();
 }
 function cycleNoise(){
-  if(isToneMode()||mode==='learn')return;
-  const types=['pink','white','brown'], current=$('source').value;
+  if(isToneMode())return;
+  const learning=mode==='learn',types=learning&&musicEnabled()?['pink','white','brown','music']:['pink','white','brown'],current=activeSource();
   const next=types[(types.indexOf(current)+1)%types.length];
-  $('source').value=next;$('file').hidden=true;$('fileStatus').textContent='';
+  if(learning){learnKind=next==='music'?'music':'noise';if(next!=='music')learnNoise=next}
+  else{$('source').value=next;$('file').hidden=true;$('fileStatus').textContent=''}
   if(ctx&&sourceNode&&playing&&playing!=='a440'){
     const previous=sourceNode,now=ctx.currentTime;
-    const replacement=ctx.createBufferSource();replacement.buffer=noiseBuffer(next);replacement.loop=true;replacement.connect(filter);
+    const replacement=ctx.createBufferSource();replacement.buffer=next==='music'?activeMusic():noiseBuffer(next);replacement.loop=true;replacement.connect(filter);
     out.gain.cancelScheduledValues(now);out.gain.setTargetAtTime(0,now,.003);
     try{previous.stop(now+.02)}catch{}
     replacement.start(now+.02);sourceNode=replacement;
