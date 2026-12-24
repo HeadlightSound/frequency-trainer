@@ -13,7 +13,9 @@ try{const saved=Number(localStorage.getItem('frequency-trainer-harmonic-root'));
 let graphicMode='frequency',graphicAuditioned=false,graphicKind='eq',graphicBag=[],graphicHidden={f:1000,g:12,q:1.4},graphicGuess={f:1000,g:6,q:1.4},graphicGeometry=null;
 let auditionFreq=null,toneType="sine";
 const toneTypes=["sine","sawtooth","square"];
-let mode='practice',round=0,target=1000,done=false,lastOptions=[],targetBins=[],rangeKey='',bounds=[31.5,16000],ctx,filter,out,sourceNode,resonator,resonanceGain,filteredGain,playing='',noise={},personalMusic=null,personalName='',personalLoad=0,audioToken=0,history=[],streak=0;
+const roundByMode=Object.fromEntries(Object.keys(configs).map(key=>[key,1]));
+let submittedRound=false;
+let mode='practice',target=1000,done=false,lastOptions=[],targetBins=[],rangeKey='',bounds=[31.5,16000],ctx,filter,out,sourceNode,resonator,resonanceGain,filteredGain,playing='',noise={},personalMusic=null,personalName='',personalLoad=0,audioToken=0,history=[],streak=0;
 function isTestMode(){return mode==='tone'||mode==='boost'}
 function isPracticeMode(){return mode==='practice'||mode==='practiceTone'||mode==='learn'}
 function hasAuditionChoices(){return isPracticeMode()||mode==='harmonic'}
@@ -317,10 +319,10 @@ function updateCandidateStyles(){
 }
 function newRound(continued=false){
  if(continued!==true&&isTestMode()){if(testActive())cancelTest();else{testRun=null;testNotice=''}}
- stopAudio();round++;done=false;usedHints.clear();anchorUsed=false;graphicAuditioned=false;auditionFreq=null;bounds=selectedRange();
+ stopAudio();submittedRound=false;done=false;usedHints.clear();anchorUsed=false;graphicAuditioned=false;auditionFreq=null;bounds=selectedRange();
  const options=mode==='play'?(playShape.f=Math.max(bounds[0],Math.min(bounds[1],playShape.f)),[]):mode==='harmonic'?harmonicOptions(...bounds,+$('difficulty').value):mode==='graphic'?(newGraphicRound(),[]):mode==='learn'?learningOptions(bounds[0],bounds[1]):fiveOptions(bounds[0],bounds[1],+$('difficulty').value);
  if(librarySection()==='training'&&!(isTestMode()&&continued===true))advanceLibrary('training');
- $('round').textContent=String(round).padStart(2,'0');$('choices').replaceChildren();$('auditionChoices').replaceChildren();$('choices').classList.add('five');$('choices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';$('auditionChoices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';
+ $('round').textContent=String(roundByMode[mode]).padStart(2,'0');$('choices').replaceChildren();$('auditionChoices').replaceChildren();$('choices').classList.add('five');$('choices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';$('auditionChoices').style.gridTemplateColumns='repeat('+options.length+',minmax(0,1fr))';
  const labels=options.map(fmt),precise=new Set(labels).size!==labels.length;
  for(let f of options){
   const b=document.createElement('button'),label=precise?Number(f.toPrecision(8)).toString():fmt(f),name=precise?label+' Hz':full(f);
@@ -400,7 +402,7 @@ async function play(which){
  }catch(e){if(token!==audioToken)return;$('audioError').textContent='Audio could not start: '+e.message;stopAudio()}
 }
 function record(f,correct,revealed,score,rating){history.push({mode,target,guess:f,correct,revealed,score,rating,submode:mode==='graphic'?graphicMode:undefined});streak=correct?streak+1:0;try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}updateScores()}
-function answer(f,revealed=false){if(isTestMode()){if(!revealed)testAnswer(f);return}if(done||(mode==='harmonic'&&!harmonicReady))return;done=true;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'');if(mode==='harmonic'){$('feedback').textContent+=' · '+harmonicRatioLabel(harmonicPool.find(item=>item.f===target));}}
+function answer(f,revealed=false){if(isTestMode()){if(!revealed)testAnswer(f);return}if(done||(mode==='harmonic'&&!harmonicReady))return;done=true;submittedRound=!revealed;const correct=!revealed&&f===target;record(f,correct,revealed);learnResult(correct,revealed);all('#choices button').forEach(b=>{let v=Number(b.dataset.freq);b.disabled=true;if(v===target)b.classList.add('correct');else if(v===f&&!revealed)b.classList.add('wrong')});$('reveal').disabled=true;updateCandidateStyles();$('feedback').className='feedback '+(correct?'good':'bad');$('feedback').textContent=revealed?'Answer: '+full(target)+'.':correct?'Correct — '+full(target)+'.':'Not quite — '+full(target)+'.'+(mode==='learn'?' You guessed '+Math.round(Math.abs(f-target)/target*100)+'% '+(f>target?'too high.':'too low.'):'');if(mode==='harmonic'){$('feedback').textContent+=' · '+harmonicRatioLabel(harmonicPool.find(item=>item.f===target));}}
 function updateScores(){const records=history.filter(r=>r.mode===mode&&(mode!=='graphic'||(r.submode||'curve')===graphicMode)),count=records.length,correct=records.filter(r=>r.correct).length;let currentStreak=0;for(let i=records.length-1;i>=0&&records[i].correct;i--)currentStreak++;$('accuracyLabel').textContent=mode==='graphic'?'TYPICAL MATCH':'ACCURACY';if(mode==='graphic'){const ranks=records.filter(r=>!r.revealed).map(graphicRecordRank).sort((a,b)=>a-b);$('accuracy').textContent=ranks.length?graphicRatingNames[ranks[Math.floor((ranks.length-1)/2)]]:'—'}else $('accuracy').textContent=count?Math.round(correct/count*100)+'%':'—';$('streak').textContent=currentStreak;$('answered').textContent=count}
 function frequencyBand(f){const limits=[20,63,125,250,500,1000,2000,4000,8000,16000,20001];let i=limits.findIndex((v,n)=>n<limits.length-1&&f>=v&&f<limits[n+1]);if(i<0)return full(f);return full(limits[i])+'–'+full(limits[i+1]===20001?20000:limits[i+1])}
 function showStats(){let el=$('statRows');el.replaceChildren();if(!history.length){el.textContent='No answers yet. Start a round to build your listening profile.'}else{const groups={};for(let h of history){let key=(h.mode==='graphic'?'GRAPHIC '+((h.submode||'curve')==='frequency'?'FREQUENCY':'CURVE'):configs[h.mode]?.[0]||({cut:'EQ CUT (past)',match:'EQ MATCH (past)'})[h.mode]||h.mode)+' · '+frequencyBand(h.target);let g=groups[key]??={n:0,c:0};g.n++;if(h.correct)g.c++}for(let [key,g] of Object.entries(groups).sort((a,b)=>a[1].c/a[1].n-b[1].c/b[1].n)){let row=document.createElement('div');row.className='statline';let name=document.createElement('span');name.textContent=key;let track=document.createElement('div');track.className='track';let bar=document.createElement('i');bar.style.width=g.c/g.n*100+'%';track.append(bar);let result=document.createElement('span');result.textContent=g.c+'/'+g.n;row.append(name,track,result);el.append(row)}}$('stats').showModal()}
@@ -410,7 +412,7 @@ all('[data-mode]').forEach(b=>b.onclick=()=>{
  if(testActive())cancelTest();testRun=null;testNotice='';targeted=null;unlockTimedTransport();mode=b.dataset.mode;updateDifficulty();$('gain').value=gainByMode[mode];$('gainValue').textContent=$('gain').value+' dB';newRound();if(isTestMode())openTestSetup();
 });
 $('hintLimit').oninput=()=>{$('hintLimitValue').textContent=$('hintLimit').value;updateCandidateStyles()};
-$('a440').onclick=()=>{if((mode==='learn'||mode==='graphic')&&!done)anchorUsed=true;play('a440')};$('ref').onclick=()=>play('ref');$('target').onclick=()=>play('target');$('stop').onclick=stopAudio;$('next').onclick=newRound;$('reveal').onclick=()=>mode==='graphic'?finishGraphic(true):answer(target,true);
+$('a440').onclick=()=>{if((mode==='learn'||mode==='graphic')&&!done)anchorUsed=true;play('a440')};$('ref').onclick=()=>play('ref');$('target').onclick=()=>play('target');$('stop').onclick=stopAudio;$('next').onclick=()=>{if(!isTestMode()&&mode!=='play'&&submittedRound)roundByMode[mode]++;newRound()};$('reveal').onclick=()=>mode==='graphic'?finishGraphic(true):answer(target,true);
 for(let id of ['difficulty','range','min','max'])$(id).onchange=()=>{$('custom').hidden=$('range').value!=='custom';difficultyByMode[mode]=+$('difficulty').value;newRound()};
 for(let [id,suffix] of [['gain',' dB'],['q',''],['volume','%']])$(id).oninput=()=>{$(id+'Value').textContent=id==='q'?qValue().toFixed(1):$(id).value+suffix;if(id==='volume'&&ctx&&sourceNode)out.gain.setTargetAtTime(volume(),ctx.currentTime,.025);else if(playing&&!isToneMode())setFilter(playing)};
 function drawTone(){
@@ -543,7 +545,7 @@ function changeGraphic(key,value){
  if(playing==='graphicGuess')setFilter(playing);refreshGraphic();
 }
 function finishGraphic(revealed=false){
- if(done||mode!=='graphic')return;done=true;
+ if(done||mode!=='graphic')return;done=true;submittedRound=!revealed;
  const score=revealed?0:graphicScore(graphicGuess,graphicHidden,graphicKind==='tone'||graphicMode==='frequency',Number($('difficulty').value));
  const frequencyOnly=graphicKind==='tone'||graphicMode==='frequency',rating=graphicMatchRating(graphicGuess,graphicHidden,frequencyOnly,score);
  record(graphicGuess.f,!revealed&&score>=80,revealed,score,revealed?undefined:rating);learnResult(!revealed&&score>=80,revealed);
@@ -573,7 +575,7 @@ $('masterReset').onclick=()=>{
  history=history.filter(r=>r.mode!==mode);saveLearning();
  try{localStorage.setItem('frequency-trainer-results-v1',JSON.stringify(history))}catch{}
  if(mode==='graphic')graphicBag=[];else learnBag=[];
- learnProfile=null;round=0;newRound();
+ learnProfile=null;roundByMode[mode]=1;newRound();
 };
 
 // Harmonic learning uses one manually locked equal-tempered fundamental.
