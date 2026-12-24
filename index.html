@@ -1,20 +1,20 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#151719"><title>Frequency Trainer</title><link rel="stylesheet" href="style.css?v=18"><script defer src="app.js?v=19"></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#151719"><title>Frequency Trainer</title><link rel="stylesheet" href="style.css?v=20"><script defer src="app.js?v=20"></script></head><body>
 <div class="app">
 <header><div class="brand"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div><h1>Frequency Trainer</h1><p>Critical listening • ear training</p></div></div><div class="header-actions"><button id="deviceBtn" class="outline" aria-label="Change listening device">Device</button><button id="statsBtn" class="outline">Stats</button></div></header>
 <main>
-<div class="modes" role="group" aria-label="Training mode"><button data-mode="learn">Learn</button><button data-mode="graphic">Graphic Learn</button><button data-mode="practice" class="active">Practice EQ</button><button data-mode="practiceTone">Practice Tone</button><button data-mode="boost">EQ boost</button><button data-mode="tone">Tone test</button></div>
+<div class="modes" role="group" aria-label="Training mode"><button data-mode="learn">Learn</button><button data-mode="graphic">Graphic Learn</button><button data-mode="harmonic">Harmonic Learn</button><button data-mode="practice" class="active">Practice EQ</button><button data-mode="practiceTone">Practice Tone</button><button data-mode="boost">EQ boost</button><button data-mode="tone">Tone test</button></div>
 <div class="workspace">
 <section class="panel exercise">
 <div class="topline"><span id="modeLabel">PRACTICE EQ</span><button id="a440" class="reference-tone" type="button" aria-label="Play A440 reference tone" aria-pressed="false"><span aria-hidden="true">▶</span> A440</button><span class="round">ROUND <b id="round">01</b></span></div>
 <h2 id="prompt">Find the boosted frequency.</h2><p class="desc" id="desc">Compare the original and processed audio, then identify the center frequency.</p><div id="learnProgress" class="learn-progress" hidden></div>
-<button id="waveform" type="button" class="display" aria-label="Change noise type">
+<section id="harmonicRootPanel" hidden><div class="root-summary"><div><span>LOCKED ROOT</span><strong id="harmonicRootLabel">A4 · 440 Hz</strong></div><button id="harmonicRandom" class="outline">Randomize key</button></div><div class="harmonic-actions"><button id="harmonicRootPlay" class="outline">▶ Fundamental</button><button id="harmonicSource" class="outline">Tone / EQ</button></div></section><button id="waveform" type="button" class="display" aria-label="Change noise type">
 <span class="display-top"><span id="sourceLabel">PINK NOISE</span><span id="playStatus">READY</span></span>
 <span class="wave" id="wave" aria-hidden="true"><canvas id="toneWave" width="800" height="140" hidden></canvas></span>
 <span class="display-bottom"><span>20 Hz</span><span>100</span><span>1k</span><span>10k</span><span>20k</span></span>
 <span id="noiseHint" class="noise-hint">Tap to change noise type</span>
 </button>
 <div class="transport" id="transport"><button id="ref" class="transport-btn"><span class="playicon">▶</span> Original</button><button id="target" class="transport-btn primary"><span class="playicon">▶</span> Processed</button><button id="stop" class="stop" aria-label="Stop playback">■</button></div>
-<div id="audioError" role="status"></div>
+<div id="audioError" role="status"></div><div id="harmonicSeriesPanel" hidden><details id="harmonicSeries"><summary>Explore harmonic series</summary><div class="harmonic-series" id="harmonicSeriesList"></div><small>Tap a frequency to hear a sine reference. These references are separate from the quiz.</small></details></div>
 <div class="answerhead" id="answerHeader"><label id="answerLabel">SELECT FREQUENCY</label><span id="answerHint">in Hz</span></div>
 <div id="choices" class="choices"></div><div id="auditionSection" hidden><div class="answerhead audition-label"><span>AUDITION REFERENCES</span><span id="hintCount" aria-live="polite">1 hint left</span></div><div id="auditionChoices" class="choices five" role="group" aria-label="Audition references"></div></div>
 <section id="graphicPanel" hidden>
