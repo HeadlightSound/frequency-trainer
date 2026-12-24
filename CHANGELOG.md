@@ -4,6 +4,7 @@ Versions use decimal notation. Earlier commit messages retain their original ver
 
 | Version | Original label | Changes |
 |---|---|---|
+| **4.2** | Cleaner Graphic Learn feedback | Removes messages encouraging unassisted matching, without changing the learning progression or preview controls. |
 | **4.1** | Hide test round header | Removes the redundant round counter from EQ Test and Tone Test; the timed challenge panel retains its own progress indicator. |
 | **4.0** | Per-tab rounds | Learn, Graphic Learn, Harmonic Learn, Practice EQ and Practice Tone keep independent session round numbers; only Next Round after a submitted answer advances them. Timed tests keep their own question numbers. |
 | **3.9** | Same-host audio library | All 98 approved CC0 previews served directly by Netlify; long previews are trimmed to short excerpts without re-encoding, with browser caching and seamless loop handling preserved. |
