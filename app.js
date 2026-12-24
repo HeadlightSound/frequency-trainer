@@ -15,6 +15,7 @@ let auditionFreq=null,toneType="sine";
 const toneTypes=["sine","sawtooth","square"];
 let mode='practice',round=0,target=1000,done=false,lastOptions=[],targetBins=[],rangeKey='',bounds=[31.5,16000],ctx,filter,out,sourceNode,resonator,resonanceGain,filteredGain,playing='',noise={},personalMusic=null,personalName='',personalLoad=0,audioToken=0,history=[],streak=0;
 function isPracticeMode(){return mode==='practice'||mode==='practiceTone'||mode==='learn'}
+function hasAuditionChoices(){return isPracticeMode()||mode==='harmonic'}
 function isToneMode(){return mode==='tone'||mode==='practiceTone'||(mode==='learn'&&learnKind==='tone')||(mode==='graphic'&&graphicKind==='tone')||(mode==='harmonic'&&harmonicKind==='tone')}
 try{history=JSON.parse(localStorage.getItem('frequency-trainer-results-v1')||'[]');if(!Array.isArray(history))history=[]}catch{history=[]}
 for(let i=history.length-1;i>=0&&history[i].correct;i--)streak++;
@@ -294,23 +295,23 @@ function updateDifficulty(){
  $('difficulty').value=String(difficultyByMode[mode]);
 }
 function hintLimit(){return Number($('hintLimit').value)}
-function mayAudition(f){return done||usedHints.has(f)||usedHints.size<hintLimit()}
+function mayAudition(f){return mode==='harmonic'||done||usedHints.has(f)||usedHints.size<hintLimit()}
 function chooseCandidate(f){
  if(!mayAudition(f))return;
- if(!done)usedHints.add(f);
- const same=playing==='candidate'&&auditionFreq===f;
+ if(!done&&mode!=='harmonic')usedHints.add(f);
+ const same=(playing==='candidate'||pendingPlay==='candidate')&&auditionFreq===f;
  auditionFreq=f;
  if(same)stopAudio();
  else if(playing==='candidate'&&sourceNode){setFilter('candidate');updatePlayback('candidate')}
- else play('candidate');
+ else{if(pendingPlay==='candidate')stopAudio();play('candidate')}
  updateCandidateStyles();
 }
 function updateCandidateStyles(){
  all('#auditionChoices button').forEach(b=>{
-  const active=isPracticeMode()&&playing==='candidate'&&auditionFreq===Number(b.dataset.freq);
+  const active=hasAuditionChoices()&&playing==='candidate'&&auditionFreq===Number(b.dataset.freq);
   b.classList.toggle('auditioning',active);b.setAttribute('aria-pressed',String(active));b.disabled=!mayAudition(Number(b.dataset.freq));b.classList.toggle('hint-used',usedHints.has(Number(b.dataset.freq)));
  });
- const remaining=Math.max(0,hintLimit()-usedHints.size);$('hintCount').textContent=done?'Review all references':remaining===1?'1 hint left':remaining+' hints left';
+ const remaining=Math.max(0,hintLimit()-usedHints.size);$('hintCount').textContent=mode==='harmonic'?'Listen freely':done?'Review all references':remaining===1?'1 hint left':remaining+' hints left';
 }
 function newRound(){
  stopAudio();round++;done=false;usedHints.clear();anchorUsed=false;graphicAuditioned=false;auditionFreq=null;bounds=selectedRange();
@@ -321,17 +322,17 @@ function newRound(){
  for(let f of options){
   const b=document.createElement('button'),label=precise?Number(f.toPrecision(8)).toString():fmt(f),name=precise?label+' Hz':full(f);
   b.dataset.freq=f;b.textContent=label;b.setAttribute('aria-label',name);b.onclick=()=>answer(f);$('choices').append(b);
-  if(isPracticeMode()){
+  if(hasAuditionChoices()){
    const listen=document.createElement('button');listen.dataset.freq=f;listen.innerHTML='<span aria-hidden="true">▶</span><span class="audition-text">Listen</span>';
    listen.setAttribute('aria-label','Audition '+name);listen.setAttribute('aria-pressed','false');listen.onclick=()=>chooseCandidate(f);$('auditionChoices').append(listen);
   }
  }
- $('feedback').className='feedback';$('feedback').textContent=isPracticeMode()?'Audition references, then choose your answer above.':'Listen to the audio to begin.';$('reveal').disabled=false;$('audioError').textContent='';refreshMode();updateCandidateStyles();updateScores();updateLearningProgress();if(mode==='graphic')refreshGraphic();if(mode==='harmonic')refreshHarmonic();if(mode==='play')refreshPlay();
+ $('feedback').className='feedback';$('feedback').textContent=hasAuditionChoices()?'Audition references, then choose your answer above.':'Listen to the audio to begin.';$('reveal').disabled=false;$('audioError').textContent='';refreshMode();updateCandidateStyles();updateScores();updateLearningProgress();if(mode==='graphic')refreshGraphic();if(mode==='harmonic')refreshHarmonic();if(mode==='play')refreshPlay();
 }
 function refreshMode(){
  const free=mode==='play',harmonic=mode==='harmonic',graphic=mode==='graphic',c=configs[mode];$('playSourcePanel').hidden=!free;$('playPanel').hidden=!free;$('nextrow').hidden=free;$('feedback').hidden=free;$('scorePanel').hidden=free;$('round').parentElement.hidden=free;$('harmonicRootPanel').hidden=!harmonic;$('harmonicSeriesPanel').hidden=!harmonic;$('waveform').classList.toggle('harmonic-wave',harmonic);$('target').disabled=harmonic&&!harmonicReady;$('graphicPanel').hidden=!graphic;$('graphicSettings').hidden=!graphic;$('answerHeader').hidden=graphic||free;$('choices').hidden=graphic||free;$('gainField').hidden=graphic||free;$('qField').hidden=graphic||free;$('modeLabel').textContent=c[0];$('prompt').textContent=c[1];$('desc').textContent=graphic?(graphicMode==='frequency'?'Find the frequency on the graph. Only frequency counts toward your score; match without preview to build mastery.':'Match the frequency, gain and bandwidth of the mystery sound.'):c[2];
  $('ref').hidden=isToneMode();$('ref').innerHTML='<span class="playicon">▶</span> '+(free?'Original':'Original');$('target').innerHTML='<span class="playicon">▶</span> '+(isToneMode()?((isPracticeMode()||graphic||harmonic)?'Mystery tone':'Play tone'):(isPracticeMode()||graphic||harmonic)?'Mystery boost':free?'EQ on':'Processed');$('transport').style.gridTemplateColumns=isToneMode()?'minmax(0,1fr) 44px':'';
- $('auditionSection').hidden=!isPracticeMode();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
+ $('auditionSection').hidden=!hasAuditionChoices();$('hintSettings').hidden=!isPracticeMode();$('answerLabel').textContent='SELECT FREQUENCY';$('answerHint').textContent='in Hz';
  $('difficultyField').hidden=mode==='learn'||free;$('learnMusicSettings').hidden=mode!=='learn';$('sourceField').hidden=mode==='learn'||harmonic||free;$('eqSettings').hidden=(isToneMode()&&!graphic)||free;$('sourceLabel').textContent=isToneMode()?toneType.toUpperCase()+' WAVE':activeSource()==='music'?'MUSICAL PASSAGE':activeSource().toUpperCase()+' NOISE';
  $('randomPassage').hidden=!librarySection();$('musicLicenseNote').hidden=!librarySection();$('waveform').disabled=false;$('noiseHint').hidden=false;$('noiseHint').textContent=activeSource()==='music'&&!isToneMode()?(activeLibraryEntry()?'':personalName||'Personal recording'):harmonic?'Swipe: tone / EQ · Tap: '+(isToneMode()?'waveform':'noise type'):isToneMode()?'Tap to change waveform':'Tap to change noise type';$('noiseHint').hidden=!$('noiseHint').textContent;$('waveform').setAttribute('aria-label',$('sourceLabel').textContent+($('noiseHint').textContent?'. '+$('noiseHint').textContent:''));$('wave').classList.toggle('tone-display',isToneMode());$('toneWave').hidden=!isToneMode();if(isToneMode())drawTone();
  all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});scheduleLibraryPreload()
